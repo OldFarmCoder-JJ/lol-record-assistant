@@ -625,7 +625,7 @@ class OpggWindow(OpggWindowBase):
         # main window.
         self.setFixedSize(min(640, desktop.width()),
                           min(826, desktop.height()))
-        self.setWindowIcon(QIcon("app/resource/images/tactics.svg"))
+        self.setWindowIcon(QIcon("app/resource/images/tactics.png"))
         self.setWindowTitle("英雄排行与攻略")
 
         self.toggleButton.setToolTip(self.tr("Show Tier / Build"))

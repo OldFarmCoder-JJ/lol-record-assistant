@@ -168,7 +168,7 @@ class MainWindow(FluentWindow):
 
         self.navigationInterface.addItem(
             routeKey='Opgg',
-            icon=QIcon("app/resource/images/tactics.svg"),
+            icon=QIcon("app/resource/images/tactics.png"),
             text="战术中心",
             onClick=self.showOpggWindow,
             selectable=False,
