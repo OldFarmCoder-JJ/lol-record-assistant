@@ -4,6 +4,7 @@ import threading
 
 import pyperclip
 from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QWidget, QVBoxLayout,
                              QSpacerItem, QSizePolicy)
 
@@ -53,6 +54,10 @@ class StartInterface(SeraphineInterface):
         self.vBoxLayout.addWidget(self.processBar)
         self.vBoxLayout.addItem(
             QSpacerItem(20, 20, QSizePolicy.Minimum, QSizePolicy.Expanding))
+        app_image = QLabel(self)
+        app_image.setPixmap(QPixmap("app/resource/images/logo.png").scaled(
+            88, 88, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.vBoxLayout.addWidget(app_image, alignment=Qt.AlignCenter)
         self.vBoxLayout.addWidget(self.label1)
         self.vBoxLayout.addSpacing(20)
         self.vBoxLayout.addWidget(self.pushButton, alignment=Qt.AlignCenter)

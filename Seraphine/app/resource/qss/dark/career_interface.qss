@@ -64,32 +64,20 @@ GameInfoBar>QLabel {
     font: 14px 'Segoe UI', 'Microsoft YaHei';
 }
 
-ItemsKdaCsGold>QLabel {
-    font: 16px 'Segoe UI', 'Microsoft YaHei';
+QLabel#matchDay {
+    border-left: 3px solid #b4c7fc;
+    color: #b4c7fc;
+    font: bold 13px 'Segoe UI', 'Microsoft YaHei';
+    margin-top: 6px;
 }
 
-ItemsKdaCsGold>#kills {
+QLabel#matchCaption {
+    color: #c4cad6;
+    font: 12px 'Segoe UI', 'Microsoft YaHei';
+}
+
+QLabel#matchScore {
     font: bold 16px 'Segoe UI', 'Microsoft YaHei';
-}
-
-ItemsKdaCsGold>#deaths {
-    font: bold 16px 'Segoe UI', 'Microsoft YaHei';
-}
-
-ItemsKdaCsGold>#assists {
-    font: bold 16px 'Segoe UI', 'Microsoft YaHei';
-}
-
-ItemsKdaCsGold>#slash1 {
-    font: bold 16px 'Segoe UI', 'Microsoft YaHei';
-}
-
-ItemsKdaCsGold>#slash2 {
-    font: bold 16px 'Segoe UI', 'Microsoft YaHei';
-}
-
-ResultModeSpell>ColorLabel {
-    font: bold 17px 'Segoe UI', 'Microsoft YaHei';
 }
 
 CareerInterface {

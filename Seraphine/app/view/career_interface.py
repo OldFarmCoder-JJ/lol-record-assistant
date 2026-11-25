@@ -4,7 +4,7 @@ import pyperclip
 from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QVBoxLayout, QSpacerItem,
                              QSizePolicy, QTableWidgetItem, QHeaderView,
                              QWidget, QFrame, QStackedWidget)
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QDate, pyqtSignal
 from ..common.qfluentwidgets import (TableWidget, PushButton, ComboBox,
                                      SmoothScrollArea, ToolTipFilter, setCustomStyleSheet,
                                      ToolTipPosition, ToolButton, IndeterminateProgressRing,
@@ -519,13 +519,26 @@ class CareerInterface(SeraphineInterface):
 
         if 'gameCount' in self.games:
 
-            for bar in [GameInfoBar(game) for game in self.games['games']]:
-                bar.setMaximumHeight(86)
-                self.gameInfoLayout.addWidget(bar)
-                self.gameInfoLayout.addSpacing(5)
+            self.__addMatchRows(self.games['games'])
 
             self.gameInfoLayout.addSpacerItem(
                 QSpacerItem(1, 1, QSizePolicy.Minimum, QSizePolicy.Expanding))
+
+    def __addMatchRows(self, games):
+        previous_day = None
+        today = QDate.currentDate()
+        for game in games:
+            day = game['time'].split()[0]
+            if day != previous_day:
+                date = QDate.fromString(day, 'yyyy/MM/dd')
+                relative = {0: '今天', 1: '昨天'}.get(date.daysTo(today))
+                heading = QLabel(f'{relative}　{day}' if relative else day)
+                heading.setObjectName('matchDay')
+                heading.setContentsMargins(8, 0, 0, 0)
+                self.gameInfoLayout.addWidget(heading)
+                previous_day = day
+            champion_name = connector.manager.getChampionNameById(game['championId'])
+            self.gameInfoLayout.addWidget(GameInfoBar(game, champion_name))
 
     @asyncSlot(int)
     async def __onfilterComboBoxChanged(self, index):
@@ -566,11 +579,7 @@ class CareerInterface(SeraphineInterface):
         hitGames, kills, deaths, assists, wins, losses = parseGames(
             self.games.get("games", []), targetId)
 
-        for game in hitGames:
-            bar = GameInfoBar(game)
-            bar.setMaximumHeight(86)
-            self.gameInfoLayout.addWidget(bar)
-            self.gameInfoLayout.addSpacing(5)
+        self.__addMatchRows(hitGames)
 
         self.recent20GamesLabel.setText(
             f"{self.tr('Recent matches')} {self.tr('(Last')} {len(hitGames)} {self.tr('games)')}"

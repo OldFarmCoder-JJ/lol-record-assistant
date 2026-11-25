@@ -5,7 +5,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
 
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QFont, QIcon
 from PyQt5.QtCore import Qt, QTranslator
 from app.common.qfluentwidgets import FluentTranslator
 from qasync import QApplication, QEventLoop
@@ -36,6 +36,7 @@ def main():
     QApplication.setFont(font)
 
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon("app/resource/images/logo.png"))
     app.setAttribute(Qt.AA_DontCreateNativeWidgetSiblings)
 
     eventLoop = QEventLoop(app)

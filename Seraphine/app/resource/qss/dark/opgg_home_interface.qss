@@ -1,6 +1,6 @@
 #titleLabel {
-    font: bold 28px 'Microsoft YaHei', 'Segoe UI';
-    color: white;
+    font: bold 24px 'Microsoft YaHei', 'Segoe UI';
+    color: #b4c7fc;
 }
 
 HomeInterface {

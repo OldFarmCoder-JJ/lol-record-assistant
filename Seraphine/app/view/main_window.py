@@ -168,12 +168,12 @@ class MainWindow(FluentWindow):
 
         self.navigationInterface.addItem(
             routeKey='Opgg',
-            icon=QIcon("app/resource/images/opgg.svg"),
-            text="英雄攻略",
+            icon=QIcon("app/resource/images/tactics.svg"),
+            text="战术中心",
             onClick=self.showOpggWindow,
             selectable=False,
             position=pos,
-            tooltip="峡谷国服 / 全球 / 韩服对比与克制推荐；海克斯大乱斗腾讯 101 国服"
+            tooltip="英雄排行、出装攻略、选人推荐与战绩复盘"
         )
 
         self.navigationInterface.addItem(
@@ -201,7 +201,7 @@ class MainWindow(FluentWindow):
             3, NavigationItemPosition.BOTTOM)
 
         self.avatarWidget = NavigationAvatarWidget(
-            avatar="app/resource/images/game.png", name=self.tr("Start LOL"))
+            avatar="app/resource/images/logo.png", name=self.tr("Start LOL"))
         self.navigationInterface.addWidget(
             routeKey="avatar",
             widget=self.avatarWidget,
@@ -640,11 +640,11 @@ class MainWindow(FluentWindow):
                     )
 
             except:
-                icon = "app/resource/images/game.png"
+                icon = "app/resource/images/logo.png"
                 name = self.tr("Start LOL")
                 self.avatarWidget.setToolTip("")
         else:
-            icon = "app/resource/images/game.png"
+            icon = "app/resource/images/logo.png"
             name = self.tr("Start LOL")
             self.avatarWidget.setToolTip("")
 
