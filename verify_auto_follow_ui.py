@@ -173,11 +173,45 @@ async def verify():
     window.onGameStatus('Lobby')
     async def polled_flow(): return flow(35)
     async def polled_session(): return draft(35, 'middle')
+    async def real_phase(): return 'ChampSelect'
+    connector.getGameStatus = real_phase
     connector.getGameflowSession, connector.getChampSelectSession = polled_flow, polled_session
     connector.lcuSess = object()
     await window.hextechLive.poll()
     await until(lambda: shown(1))
     assert window.draftFollow.phase == 'ChampSelect'
+    # End one game, hide the window, then start another. The gameflow snapshot
+    # still says Lobby on entry and no pick updates arrive to wake the panel.
+    connector.lcuSess = None
+    for phase in ('GameStart', 'InProgress', 'EndOfGame', 'Lobby', 'ReadyCheck'):
+        signalBus.gameStatusChanged.emit(phase)
+    window.hide()
+    snapshot = {'phase': 'Lobby'}
+    async def changing_flow(): return snapshot
+    async def second_session():
+        s = draft(351, 'jungle')
+        s.update(theirTeam=[dict(cellId=5, championId=11)],
+                 actions=[[dict(type='pick', completed=True, actorCellId=5, championId=11)]])
+        return s
+    connector.getGameflowSession, connector.getChampSelectSession = changing_flow, second_session
+    connector.lcuSess = object()
+    signalBus.gameStatusChanged.emit('ChampSelect')
+    await asyncio.sleep(.08)
+    await window.hextechLive.poll()
+    snapshot = flow(351)
+    window.hextechLive.timer.start(30)
+    await until(lambda: window.isVisible() and window.masterList.isVisible()
+                and window.masterList.count() and window.clientLane == 'JUNGLE')
+    window.hextechLive.timer.stop()
+    # Losing the next phase notification entirely must also restore a hidden window.
+    signalBus.gameStatusChanged.emit('Lobby')
+    window.hide()
+    snapshot = flow(352)
+    async def third_session(): return draft(352)
+    connector.getChampSelectSession = third_session
+    window.hextechLive.timer.start(30)
+    await until(lambda: window.isVisible() and (window.currentDraftSession or {}).get('gameId') == 352)
+    window.hextechLive.timer.stop()
     connector.lcuSess = None
     window.onGameStatus('Lobby')
     async def late_open_flow(): return flow(36, 'aram_mayhem')
@@ -263,6 +297,7 @@ async def verify():
     print('PASS: default/persisted follow toggle, confirmed mode and own lane, unsupported-flow isolation,')
     print('synchronous manual pause, repeated/late snapshots, toggle resume, next-draft reset, personal-page return,')
     print('GET-only missed-phase/late-open recovery, pending initial read override, repeated-event dedupe, disconnect invalidation,')
+    print('second-game window and recommendations with stale Lobby data, missed phase and no pick events,')
     print('and exactly one awaited request after batched source/rank changes.')
 
 

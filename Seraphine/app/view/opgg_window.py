@@ -104,6 +104,8 @@ class OpggWindowBase(BackgroundAnimationWidget, FramelessWindow):
         return self._isMicaEnabled
 
     def setStaysOnTopEnabled(self, enable: bool):
+        if bool(self.windowFlags() & Qt.WindowStaysOnTopHint) == enable:
+            return
         isMinimized = self.isMinimized()
         isVisiable = self.isVisible()
 
@@ -151,6 +153,7 @@ class OpggWindow(OpggWindowBase):
         self.draftEpoch = 0
         self._jungleOptions = None
         self.bpLoading = False
+        self._draftWindowOpened = False
         self.clientLane = None
         self.loadRevision = 0
         self._loadTasks = set()
@@ -284,8 +287,10 @@ class OpggWindow(OpggWindowBase):
     def refreshDraftMaster(self, *args):
         session = self.currentDraftSession or {}
         target = draft_target(self.currentDraftFlow, session)
-        if target and target['mode'] == 'ranked':
+        if target and target['mode'] == 'ranked' and not self.riftDraftSeen:
             self.riftDraftSeen = True
+            logger.critical(f"BP draft received: queue={target['queueId']}, lane={target['lane']}, "
+                            f"view={self.modeComboBox.currentData()}, visible={self.isVisible()}", TAG)
         if session:
             if not target:
                 state = '等待读取选人模式' if not self.currentDraftFlow else '当前模式无峡谷推荐'
@@ -565,6 +570,8 @@ class OpggWindow(OpggWindowBase):
             self.__refreshRanking()
 
     def clearOpponents(self, *args):
+        self._draftWindowOpened = False
+        self.setStaysOnTopEnabled(False)
         self.riftDraftSeen = False
         self.reviewEntry.setText('BP大师 · 等待峡谷选人  |  查看复盘')
         self.bpRevision += 1
@@ -879,6 +886,9 @@ class OpggWindow(OpggWindowBase):
                 follow_revision = self.draftFollow.on_phase('ChampSelect')
         if self.currentDraftFlow:
             self.__applyDraftFollow(self.currentDraftFlow, session, follow_revision)
+            if (self.draftFollow.phase == 'ChampSelect'
+                    and draft_target(self.currentDraftFlow, session)):
+                self.showDraftWindowOnce()
         elif connector.lcuSess is not None:
             self.__loadCurrentBP()
         self.refreshDraftMaster()
@@ -887,7 +897,20 @@ class OpggWindow(OpggWindowBase):
     async def __refreshRanking(self):
         await self.showRanking()
 
+    def showDraftWindowOnce(self):
+        if not self._draftWindowOpened and cfg.get(cfg.autoShowOpgg):
+            self._draftWindowOpened = True
+            self.setStaysOnTopEnabled(cfg.get(cfg.enableOpggOnTop))
+            self.show()
+            self.raise_()
+            logger.critical(f"BP draft window opened: visible={self.isVisible()}, minimized={self.isMinimized()}", TAG)
+
     def onGameStatus(self, phase):
+        if phase == 'ChampSelect':
+            self.showDraftWindowOnce()
+        elif self._draftWindowOpened:
+            self._draftWindowOpened = False
+            self.setStaysOnTopEnabled(False)
         if phase == 'EndOfGame':
             self.syncDraftResults(after_game=True)
             if self.riftDraftSeen and cfg.get(cfg.autoShowOpgg):
@@ -933,10 +956,6 @@ class OpggWindow(OpggWindowBase):
         try:
             flow = await asyncio.wait_for(connector.getGameflowSession(), 3)
             if flow.get('phase') != 'ChampSelect':
-                if revision == self.bpRevision:
-                    self.currentDraftFlow = self.currentDraftSession = None
-                    self.tierInterface.tierList.setOpponents(())
-                    self.clearDraftAvailability()
                 return
             session = await asyncio.wait_for(connector.getChampSelectSession(), 3)
             if epoch != self.draftEpoch:

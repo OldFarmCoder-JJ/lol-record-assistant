@@ -70,6 +70,8 @@ async def verify():
     session = dict(localPlayerCellId=0, myTeam=[dict(cellId=0, championId=1)], benchEnabled=True,
                    benchChampions=[dict(championId=86), dict(championId=54)])
     async def gameflow(): return flow
+    async def phase_status(): return flow['phase']
+    connector.getGameStatus = phase_status
     async def draft(): return session
     connector.getGameflowSession = gameflow
     connector.getChampSelectSession = draft

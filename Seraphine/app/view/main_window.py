@@ -819,13 +819,6 @@ class MainWindow(FluentWindow):
         elif status == 'ChampSelect':
             title = self.tr("Selecting Champions")
 
-            # Open immediately on each draft, even if the client is still preparing team data.
-            if cfg.get(cfg.autoShowOpgg):
-                self.opggWindow.show()
-                self.opggWindow.raise_()
-                if cfg.get(cfg.enableOpggOnTop):
-                    self.opggWindow.setStaysOnTopEnabled(True)
-
             # 在标题添加所处队伍
             side = await connector.getMapSide()
             if side:
@@ -871,9 +864,6 @@ class MainWindow(FluentWindow):
             await self.__onReconnect()
 
         self.isGaming = isGaming
-
-        if status != 'ChampSelect':
-            self.opggWindow.setStaysOnTopEnabled(False)
 
         if title != None:
             self.setWindowTitle("Seraphine - " + title)

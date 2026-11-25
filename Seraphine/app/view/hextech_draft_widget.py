@@ -8,7 +8,6 @@ from qasync import asyncSlot
 from app.common.qfluentwidgets import BodyLabel, PushButton
 from app.common.signals import signalBus
 from app.lol.connector import connector
-from app.lol.opgg import opgg
 from app.lol.hextech_live import is_hextech, draft_choices
 
 
@@ -70,10 +69,11 @@ class HextechDraftAssistant(QObject):
         session = event.get('data', event)
         if not isinstance(session, dict) or 'myTeam' not in session:
             return
+        entering = self.phase != 'ChampSelect'
         self.phase = 'ChampSelect'
         if self.active:
             self.applyDraft(session)
-        else:
+        elif entering:
             self.schedulePoll()
 
     def applyDraft(self, session):
@@ -93,29 +93,45 @@ class HextechDraftAssistant(QObject):
             self.rankButton.setEnabled(True)
 
     def schedulePoll(self):
-        ready = opgg.assetSession is not None and not opgg.assetSession.closed
-        if (self.phase in ('', 'ChampSelect') and ready and connector.lcuSess is not None
+        if (connector.lcuSess is not None
                 and (self.pollTask is None or self.pollTask.done())):
             self.pollTask = asyncio.create_task(self.poll())
 
     async def poll(self):
         revision = self.revision
-        follow_revision = self.window.draftFollow.revision
+        epoch = self.window.draftEpoch
         try:
-            flow = await asyncio.wait_for(connector.getGameflowSession(), 3)
-            if revision != self.revision:
+            # The phase endpoint is small and stays available between games.
+            phase = await asyncio.wait_for(connector.getGameStatus(), 3)
+            if not phase.isalpha() or epoch != self.window.draftEpoch:
                 return
-            phase = flow.get('phase', '')
+            if revision != self.revision and phase != 'ChampSelect':
+                return
+            if phase != self.window.draftFollow.phase:
+                self.window.onGameStatus(phase)
+            self.phase = phase
             if phase != 'ChampSelect':
                 if self.active:
                     self.reset()
-                self.phase = phase
-                if self.window.draftFollow.phase != phase:
-                    self.window.onGameStatus(phase)
+                return
+            epoch = self.window.draftEpoch
+            follow_revision = self.window.draftFollow.revision
+            flow = await asyncio.wait_for(connector.getGameflowSession(), 3)
+            if epoch != self.window.draftEpoch:
+                return
+            phase = flow.get('phase', '')
+            if phase != 'ChampSelect':
+                # The detailed session can still describe the previous game.
+                # Only the phase endpoint or a phase event may end a draft.
                 return
             session = await asyncio.wait_for(connector.getChampSelectSession(), 3)
-            if revision != self.revision or 'myTeam' not in session:
+            if epoch != self.window.draftEpoch or 'myTeam' not in session:
                 return
+            if revision != self.revision:
+                newer = self.window.currentDraftSession
+                if not newer or newer.get('gameId') != session.get('gameId'):
+                    return
+                session = newer
             self.phase = phase
             self.window.onChampSelect(session, flow=flow, follow_revision=follow_revision)
             self.active = is_hextech(flow)
