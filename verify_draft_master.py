@@ -89,7 +89,18 @@ window.enemyJungle.setCurrentIndex(0)
 session['theirTeam'][0]['spell1Id'] = 11
 window.refreshDraftMaster()
 assert '客户端分路或惩戒' in panel_text()
+window.hide()
+window.onGameStatus('InProgress')
+assert '对局中' in window.reviewEntry.text() and window.masterList.isHidden()
+from app.common.config import cfg
+cfg.set(cfg.autoShowOpgg, True)
+window.onGameStatus('EndOfGame')
+assert window.reviewEntry.isVisible() and '对局已结束' in window.reviewEntry.text()
+window.reviewEntry.click()
+assert window.reviewDialog.isVisible()
+window.reviewDialog.close()
 window.onGameStatus('Lobby')
+assert '等待峡谷选人' in window.reviewEntry.text()
 assert window.enemyJungle.isHidden()
 flow['gameData']['queue']['id'] = 2400
 update([14])

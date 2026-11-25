@@ -13,6 +13,7 @@ sys.path.insert(0, os.getcwd())
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QApplication
 from qasync import QEventLoop
 from app.lol.connector import connector
@@ -66,6 +67,8 @@ async def verify():
     w.personalStats.reviewButton.click()
     dlg=w.reviewDialog
     assert dlg.isVisible() and '榜外 0胜 1负' in dlg.summary.text() and '推荐内 1胜 0负' in dlg.summary.text()
+    for control in (dlg.summary, dlg.note, dlg.snapshot, dlg.followed, dlg.refresh):
+        assert control.fontMetrics().horizontalAdvance('胜') >= 12
     i=next(i for i,row in enumerate(dlg.rows) if row['game']==100)
     dlg.table.selectRow(i)
     dlg.followed.activated.emit(1)
@@ -81,6 +84,9 @@ async def verify():
     w.hide()
     print('PASS displayed order, immutable lock, trade, end-of-game sync, manual feedback, missing and remake exclusion, restart and account isolation')
 
+font = QFont()
+font.setStyleStrategy(QFont.PreferAntialias)
+QApplication.setFont(font)
 app=QApplication([])
 loop=QEventLoop(app)
 asyncio.set_event_loop(loop)

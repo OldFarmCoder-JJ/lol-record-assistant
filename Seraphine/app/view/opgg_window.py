@@ -170,6 +170,9 @@ class OpggWindow(OpggWindowBase):
         self.review = DraftReview(Path(LOCAL_PATH) / 'bp-review')
         self.reviewTask = None
         self.reviewDialog = DraftReviewDialog(self)
+        self.riftDraftSeen = False
+        self.reviewEntry = PushButton('BP大师 · 等待峡谷选人  |  查看复盘')
+        self.reviewEntry.clicked.connect(self.openDraftReview)
         self.personalStats.reviewButton.clicked.connect(self.openDraftReview)
         self.reviewDialog.marked.connect(self.markDraftReview)
         self.reviewDialog.refresh.clicked.connect(self.syncDraftResults)
@@ -281,6 +284,20 @@ class OpggWindow(OpggWindowBase):
     def refreshDraftMaster(self, *args):
         session = self.currentDraftSession or {}
         target = draft_target(self.currentDraftFlow, session)
+        if target and target['mode'] == 'ranked':
+            self.riftDraftSeen = True
+        if session:
+            if not target:
+                state = '等待读取选人模式' if not self.currentDraftFlow else '当前模式无峡谷推荐'
+            elif target['mode'] != 'ranked':
+                state = '当前模式无峡谷推荐'
+            elif self.modeComboBox.currentData() != 'ranked':
+                state = '切换至峡谷可看推荐'
+            elif own_locked_pick(session):
+                state = '本人已锁定'
+            else:
+                state = '选人中'
+            self.reviewEntry.setText(f'BP大师 · {state}  |  查看复盘')
         if (not target or target['mode'] != 'ranked' or self.modeComboBox.currentData() != 'ranked'
                 or self._stopping or not session):
             self.ownGuide.hide()
@@ -548,6 +565,8 @@ class OpggWindow(OpggWindowBase):
             self.__refreshRanking()
 
     def clearOpponents(self, *args):
+        self.riftDraftSeen = False
+        self.reviewEntry.setText('BP大师 · 等待峡谷选人  |  查看复盘')
         self.bpRevision += 1
         self.loadRevision += 1
         self.clientLane = None
@@ -721,6 +740,7 @@ class OpggWindow(OpggWindowBase):
         self.vBoxLayout.setAlignment(Qt.AlignTop)
         self.vBoxLayout.addLayout(self.filterLayout)
         self.vBoxLayout.addWidget(self.statusBar)
+        self.vBoxLayout.addWidget(self.reviewEntry)
         self.vBoxLayout.addWidget(self.enemyJungle, 0, Qt.AlignLeft)
         self.vBoxLayout.addWidget(self.ownGuide, 0, Qt.AlignLeft)
         self.vBoxLayout.addWidget(self.masterLabel)
@@ -870,6 +890,10 @@ class OpggWindow(OpggWindowBase):
     def onGameStatus(self, phase):
         if phase == 'EndOfGame':
             self.syncDraftResults(after_game=True)
+            if self.riftDraftSeen and cfg.get(cfg.autoShowOpgg):
+                self.show()
+                self.raise_()
+            self.riftDraftSeen = False
         if (phase == 'EndOfGame' and self.stackedWidget.currentWidget() is self.personalStats
                 and connector.lcuSess is not None):
             self.personalStats.requestRefresh()
@@ -880,8 +904,19 @@ class OpggWindow(OpggWindowBase):
         self.draftFollow.on_phase(phase)
         self.__updateFollowStatus()
         if phase == 'ChampSelect':
+            if not self.currentDraftSession:
+                self.riftDraftSeen = False
+                self.reviewEntry.setText('BP大师 · 等待读取选人信息  |  查看复盘')
             self.__loadCurrentBP()
         else:
+            if phase in ('Lobby', 'Matchmaking', 'ReadyCheck'):
+                self.riftDraftSeen = False
+            state = {
+                'InProgress': '对局中', 'GameStart': '对局中',
+                'WaitingForStats': '等待结算', 'PreEndOfGame': '等待结算',
+                'EndOfGame': '对局已结束',
+            }.get(phase, '等待峡谷选人')
+            self.reviewEntry.setText(f'BP大师 · {state}  |  查看复盘')
             self.clientLane = None
             self.currentDraftFlow = self.currentDraftSession = None
             self.tierInterface.tierList.setOpponents(())

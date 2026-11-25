@@ -13,6 +13,7 @@ class DraftReviewDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle('BP 推荐复盘')
+        self.setStyleSheet('QWidget { font-family: "Microsoft YaHei UI"; font-size: 14px; }')
         self.resize(780, 470)
         layout = QVBoxLayout(self)
         self.summary = QLabel()
@@ -23,8 +24,10 @@ class DraftReviewDialog(QDialog):
         layout.addWidget(self.note)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(['选人时间', '分路', '锁定', '出场', '推荐名次', '结果', '版本'])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        for column in (2, 3):
+            header.setSectionResizeMode(column, QHeaderView.Stretch)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
