@@ -17,6 +17,15 @@ def _positive_int(value):
         return None
 
 
+def selection_flow(session):
+    """Use the identifiers published together by the live champion-select endpoint."""
+    game = _positive_int(session.get('gameId'))
+    queue = _positive_int(session.get('queueId'))
+    if not game or (queue not in RIFT_QUEUES and queue != 2400) or not session.get('myTeam'):
+        return None
+    return {'phase': 'ChampSelect', 'gameData': {'gameId': game, 'queue': {'id': queue}}}
+
+
 def draft_target(flow, session):
     """Return confirmed supported mode/lane and identity, otherwise None.
 
@@ -90,6 +99,10 @@ class DraftFollow:
         if self._identity and self._identity[2]:
             self._retired.append(self._identity)
 
+    def is_retired(self, game):
+        game = _positive_int(game)
+        return bool(game and any(old[2] == game for old in self._retired))
+
     def on_phase(self, phase):
         if phase == self.phase:
             return self.revision
@@ -127,8 +140,7 @@ class DraftFollow:
         if target is None:
             return None
         identity = (target['mode'], target['queueId'], target['gameId'])
-        if target['gameId'] and any(old[0] == identity[0] and old[2] == identity[2]
-                                    for old in self._retired):
+        if self.is_retired(target['gameId']):
             return None
         previous = self._identity
         if previous is not None:

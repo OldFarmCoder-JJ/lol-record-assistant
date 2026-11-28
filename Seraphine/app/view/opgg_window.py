@@ -23,7 +23,7 @@ from app.lol.rift_analysis import bp_snapshot
 from app.lol.draft_review import DraftReview
 from app.lol.personal_history import normalize_game
 from app.view.draft_review_dialog import DraftReviewDialog
-from app.lol.draft_follow import DraftFollow, draft_target
+from app.lol.draft_follow import DraftFollow, draft_target, selection_flow
 from app.lol.draft_master import locked_teams, recommend, identify_opponent, own_locked_pick
 from app.lol.ranking_cache import RankingCache
 from app.lol.draft_availability import DraftAvailability
@@ -863,6 +863,15 @@ class OpggWindow(OpggWindowBase):
             session = session['data']
         if not isinstance(session, dict) or 'myTeam' not in session:
             return
+        if self.draftFollow.is_retired(session.get('gameId')):
+            return
+        if self.draftFollow.phase == 'ChampSelect':
+            live = selection_flow(session)
+            detail = flow or self.currentDraftFlow or {}
+            detail_game = (detail.get('gameData') or {}).get('gameId')
+            if live and (detail.get('phase') != 'ChampSelect' or
+                         str(detail_game) != str(live['gameData']['gameId'])):
+                flow = live
         self.bpRevision += 1
         opponents, _ = bp_snapshot(session)
         self.tierInterface.tierList.setOpponents(opponents, own_locked_pick(session))
@@ -964,7 +973,8 @@ class OpggWindow(OpggWindowBase):
                 # Picks/timer updates can arrive during both GETs. Keep the newer
                 # WebSocket session and attach the gameflow of this same draft.
                 session = self.currentDraftSession
-                if not draft_target(flow, session):
+                if not draft_target(flow, session) and not (
+                        session and self.draftFollow.phase == 'ChampSelect' and selection_flow(session)):
                     return
             self.onChampSelect(session, flow=flow, follow_revision=follow_revision)
         except (Exception, asyncio.CancelledError):

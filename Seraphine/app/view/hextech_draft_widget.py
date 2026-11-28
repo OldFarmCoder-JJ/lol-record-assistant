@@ -8,6 +8,7 @@ from qasync import asyncSlot
 from app.common.qfluentwidgets import BodyLabel, PushButton
 from app.common.signals import signalBus
 from app.lol.connector import connector
+from app.lol.draft_follow import selection_flow
 from app.lol.hextech_live import is_hextech, draft_choices
 
 
@@ -116,14 +117,6 @@ class HextechDraftAssistant(QObject):
                 return
             epoch = self.window.draftEpoch
             follow_revision = self.window.draftFollow.revision
-            flow = await asyncio.wait_for(connector.getGameflowSession(), 3)
-            if epoch != self.window.draftEpoch:
-                return
-            phase = flow.get('phase', '')
-            if phase != 'ChampSelect':
-                # The detailed session can still describe the previous game.
-                # Only the phase endpoint or a phase event may end a draft.
-                return
             session = await asyncio.wait_for(connector.getChampSelectSession(), 3)
             if epoch != self.window.draftEpoch or 'myTeam' not in session:
                 return
@@ -132,6 +125,13 @@ class HextechDraftAssistant(QObject):
                 if not newer or newer.get('gameId') != session.get('gameId'):
                     return
                 session = newer
+            flow = selection_flow(session)
+            if flow is None:
+                flow = await asyncio.wait_for(connector.getGameflowSession(), 3)
+                if epoch != self.window.draftEpoch or revision != self.revision or flow.get('phase') != phase:
+                    return
+            if self.window.draftFollow.is_retired(session.get('gameId')):
+                return
             self.phase = phase
             self.window.onChampSelect(session, flow=flow, follow_revision=follow_revision)
             self.active = is_hextech(flow)

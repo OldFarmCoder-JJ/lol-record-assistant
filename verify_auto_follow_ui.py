@@ -212,6 +212,24 @@ async def verify():
     window.hextechLive.timer.start(30)
     await until(lambda: window.isVisible() and (window.currentDraftSession or {}).get('gameId') == 352)
     window.hextechLive.timer.stop()
+    # CN keeps gameflow.gameData.gameId at the previous match until game start.
+    # Both websocket updates and a fresh poll must use the current draft's pair.
+    connector.lcuSess = None
+    signalBus.gameStatusChanged.emit('Lobby')
+    signalBus.gameStatusChanged.emit('ChampSelect')
+    await asyncio.sleep(.03)
+    new_session = await second_session()
+    new_session.update(gameId=353, queueId=420)
+    window.onChampSelect(new_session, flow=snapshot)
+    assert window.masterList.isVisible() and window.masterList.count()
+    assert window.currentDraftFlow['gameData']['gameId'] == 353
+    async def fresh_selection(): return new_session
+    connector.getChampSelectSession = fresh_selection
+    connector.lcuSess = object()
+    await window.hextechLive.poll()
+    assert window.masterList.isVisible() and window.currentDraftFlow['gameData']['gameId'] == 353
+    window.onChampSelect(dict(new_session, gameId=352))
+    assert window.currentDraftSession['gameId'] == 353
     connector.lcuSess = None
     window.onGameStatus('Lobby')
     async def late_open_flow(): return flow(36, 'aram_mayhem')
