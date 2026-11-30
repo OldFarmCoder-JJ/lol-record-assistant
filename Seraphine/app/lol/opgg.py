@@ -9,6 +9,7 @@ from async_lru import alru_cache
 from app.lol.connector import connector, gameIconCachePath
 from app.common.config import cfg, LOCAL_PATH
 from app.lol.tencent_hextech import TencentHextech, AUGMENTS
+from app.lol.draftgap import dataset, ROLES
 from app.lol.rift_analysis import (TencentRift, SOURCES, SOURCE_NAMES, analyze_rows,
     parse_overseas_rank, parse_overseas_counters)
 
@@ -90,6 +91,28 @@ class Opgg:
             file.write(content)
         os.replace(temporary, path)
         return path
+
+    @alru_cache(maxsize=1, ttl=3600)
+    async def draftGapDatasets(self):
+        folder = os.path.join(LOCAL_PATH, 'cache', 'draftgap-v5')
+        return await asyncio.gather(*(dataset(self.assetSession, folder, key)
+                                    for key in ('current-patch', '30-days')))
+
+    async def jungleDraftInputs(self, tier):
+        async def regional_boards():
+            korea = await asyncio.wait_for(self.__fetchTierList('kr', 'ranked', tier), 20)
+            version = korea['meta']['version']
+            china = await self.rift.rank(tier, version)
+            boards = {'cn': china['data'], 'kr': parse_overseas_rank(korea, 'kr')}
+            indexed = {source: {(row['championId'], ROLES[lane]): row
+                                for lane, rows in board.items() for row in rows
+                                if row.get('winRate') is not None}
+                       for source, board in boards.items()}
+            return version, indexed
+        (patch, history), (version, regions) = await asyncio.gather(self.draftGapDatasets(), regional_boards())
+        if '.'.join(patch['version'].split('.')[:2]) != version:
+            raise ValueError('DraftGap 与双服榜版本不同，等待同版数据')
+        return patch, history, regions
 
     async def draftLaneMatchups(self, region, tier, position, enemy, version):
         if region in ('cn', 'consensus'):

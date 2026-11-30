@@ -25,6 +25,7 @@ from app.lol.personal_history import normalize_game
 from app.view.draft_review_dialog import DraftReviewDialog
 from app.lol.draft_follow import DraftFollow, draft_target, selection_flow
 from app.lol.draft_master import locked_teams, recommend, identify_opponent, own_locked_pick
+from app.lol.draftgap import jungle_picks
 from app.lol.ranking_cache import RankingCache
 from app.lol.draft_availability import DraftAvailability
 from app.common.logger import logger
@@ -200,6 +201,11 @@ class OpggWindow(OpggWindowBase):
         self.enemyJungle.setAccessibleName('指定敌方对位英雄')
         self.enemyJungle.setToolTip('对面有摇摆英雄时，可从已锁英雄中指定对位')
         self.enemyJungle.hide()
+        self.jungleOrder = ComboBox()
+        self.jungleOrder.addItem('按双服估算', userData='regional')
+        self.jungleOrder.addItem('按原版估算', userData='original')
+        self.jungleOrder.setAccessibleName('打野推荐排序')
+        self.jungleOrder.hide()
         self.masterList = QListWidget()
         self.masterList.setAccessibleName('BP大师英雄推荐')
         self.masterList.setIconSize(QSize(36, 36))
@@ -209,6 +215,9 @@ class OpggWindow(OpggWindowBase):
         self.masterList.hide()
         self._shownPicks = ()
         self._duelKey = self._duelTask = None
+        self._gapTier = self._gapTask = self._gapInputs = None
+        self._gapRefreshAt = 0
+        self._gapStatus = ''
         self._duelRows = {}
         self._duelSource = ''
         self._iconTasks = {}
@@ -273,6 +282,7 @@ class OpggWindow(OpggWindowBase):
         signalBus.lolClientEnded.connect(self.clearOpponents)
         signalBus.lolClientChanged.connect(self.clearOpponents)
         self.enemyJungle.currentIndexChanged.connect(self.refreshDraftMaster)
+        self.jungleOrder.currentIndexChanged.connect(self.refreshDraftMaster)
         self.tierInterface.tierList.favoriteChanged.connect(self.refreshDraftMaster)
         for combo in (self.modeComboBox, self.regionComboBox, self.positionComboBox, self.tierComboBox):
             combo.currentIndexChanged.connect(self.refreshDraftMaster)
@@ -309,6 +319,7 @@ class OpggWindow(OpggWindowBase):
             self.masterList.hide()
             self.masterLabel.hide()
             self.enemyJungle.hide()
+            self.jungleOrder.hide()
             return
         enemies, allies, assigned, locked = locked_teams(session)
         self.ownGuide.setVisible(locked)
@@ -320,8 +331,10 @@ class OpggWindow(OpggWindowBase):
             self.masterList.hide()
             self.masterLabel.hide()
             self.enemyJungle.hide()
+            self.jungleOrder.hide()
             return
         lane = assigned or self.positionComboBox.currentData()
+        self.jungleOrder.setVisible(lane == 'JUNGLE')
         self.enemyJungle.setVisible(bool(enemies))
         lane_text = self.positionComboBox.itemText(self.positionComboBox.findData(lane))
         header = f'BP大师 · {lane_text} · 敌方已锁 {len(enemies)} 人'
@@ -343,7 +356,7 @@ class OpggWindow(OpggWindowBase):
                 rows = payload['data'].get(lane, [])
         lines = []
         picks = []
-        if enemies:
+        if enemies or lane == 'JUNGLE':
             def name(hero):
                 return connector.manager.getChampionNameById(hero) if connector.manager else str(hero)
             options = (lane, tuple((h, name(h)) for h in sorted(enemies)))
@@ -357,6 +370,14 @@ class OpggWindow(OpggWindowBase):
                         self.enemyJungle.addItem('指定' + role + ' · ' + label, userData=hero)
                     self.enemyJungle.setCurrentIndex(max(0, self.enemyJungle.findData(previous)))
                 self._jungleOptions = options
+            if lane == 'JUNGLE':
+                picks, status = self.jungleSuggestions(session, allies, enemies, tier_list.draftAvailability, name)
+                self.showMasterPicks(picks)
+                self.masterLabel.setText(header + ' · ' + status)
+                self.masterLabel.show()
+                if picks and self.masterLabel.isVisible() and not self.isMinimized():
+                    self.recordDraft(target, lane, [[p.hero, p.name] for p in picks])
+                return
             opponent, basis = identify_opponent(session, enemies, self.enemyJungle.currentData(), rows, lane)
             header += f' · {name(opponent)}（{basis}）' if opponent else f' · 对方{role}待确认'
             key = (self.regionComboBox.currentData(), self.tierComboBox.currentData(), lane,
@@ -447,6 +468,47 @@ class OpggWindow(OpggWindowBase):
                     return
         finally:
             self.reviewDialog.refresh.setEnabled(True)
+
+    def jungleSuggestions(self, session, allies, enemies, availability, name):
+        tier = self.tierComboBox.currentData()
+        if not opgg.session or opgg.session.closed:
+            return [], '等待统计服务连接'
+        if tier != self._gapTier or (not self._gapTask and time.monotonic() >= self._gapRefreshAt):
+            if self._gapTask:
+                self._gapTask.cancel()
+            self._gapTier, self._gapInputs = tier, None
+            self._gapStatus = '正在读取 DraftGap、腾讯101和 OP.GG'
+            self._gapTask = asyncio.create_task(self.loadJungleInputs(tier))
+        if not self._gapInputs:
+            return [], self._gapStatus
+        manual = self.enemyJungle.currentData()
+        original_order = self.jungleOrder.currentData() == 'original'
+        picks, opponents = jungle_picks(self._gapInputs, session, allies, enemies, manual, availability, name,
+                                       original_order)
+        enemy = next((h for h, role in opponents if role == '1'), None)
+        status = 'DraftGap ' + self._gapInputs[0]['version']
+        if not original_order:
+            status += ' · 国韩等权'
+        if enemy:
+            status += ' · 敌方打野' + ('（手动）' if enemy == manual else '（模型分路）') + name(enemy)
+        if not picks:
+            status += ' · 暂无符合双服数据和可选条件的英雄'
+        return picks, status
+
+    async def loadJungleInputs(self, tier):
+        try:
+            inputs = await opgg.jungleDraftInputs(tier)
+            status, ttl = '', 900
+        except asyncio.CancelledError:
+            return
+        except Exception as error:
+            inputs, ttl = None, 30
+            status = '双服估算暂缺 · ' + (str(error) or '读取超时')
+        if not self._stopping and self._gapTask is asyncio.current_task():
+            self._gapInputs, self._gapStatus = inputs, status
+            self._gapRefreshAt = time.monotonic() + ttl
+            self._gapTask = None
+            self.refreshDraftMaster()
 
     async def loadDuel(self, key):
         try:
@@ -601,6 +663,7 @@ class OpggWindow(OpggWindowBase):
         self.masterLabel.hide()
         self.masterList.hide()
         self.enemyJungle.hide()
+        self.jungleOrder.hide()
 
     def updateDraftAvailability(self, session):
         state = DraftAvailability.from_session(session)
@@ -748,7 +811,11 @@ class OpggWindow(OpggWindowBase):
         self.vBoxLayout.addLayout(self.filterLayout)
         self.vBoxLayout.addWidget(self.statusBar)
         self.vBoxLayout.addWidget(self.reviewEntry)
-        self.vBoxLayout.addWidget(self.enemyJungle, 0, Qt.AlignLeft)
+        draftControls = QHBoxLayout()
+        draftControls.addWidget(self.enemyJungle)
+        draftControls.addWidget(self.jungleOrder)
+        draftControls.addStretch()
+        self.vBoxLayout.addLayout(draftControls)
         self.vBoxLayout.addWidget(self.ownGuide, 0, Qt.AlignLeft)
         self.vBoxLayout.addWidget(self.masterLabel)
         self.vBoxLayout.addWidget(self.masterList)
@@ -1101,6 +1168,8 @@ class OpggWindow(OpggWindowBase):
 
     def stop(self):
         self._stopping = True
+        if self._gapTask:
+            self._gapTask.cancel()
         if self.reviewTask:
             self.reviewTask.cancel()
         if self._duelTask:

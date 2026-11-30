@@ -71,24 +71,44 @@ update([14])
 assert not window.masterLabel.isHidden()
 window.onChampSelect({'eventType': 'Delete'})
 assert window.masterLabel.isHidden()
-# A second draft, same window. An enemy jungler can be inferred, corrected,
-# or confirmed by the client's assigned role. Direct counters beat comp score.
+# A second draft uses both regional jungle boards, even with no ranking panel loaded.
 session['gameId'] = flow['gameData']['gameId'] = 2
 local['assignedPosition'] = 'jungle'
-window._displayedTierPayload = {'data': {'JUNGLE': [
-    dict(championId=11, name='剑圣', rank=1, counters=[dict(championId=254)]),
-    dict(championId=254, name='蔚', rank=20),
-    dict(championId=33, name='龙龟', rank=2)]}}
+from app.lol.opgg import opgg
+import time
+# Deterministic regional boards and an original-model prior for the live panel.
+patch = {'version': '16.23.1', 'championData': {str(h): {'statsByRole': {
+    str(i): {'games': 10000 if i == 1 else 100, 'wins': 5000 if i == 1 else 50}
+    for i in range(5)}} for h in (11, 23, 222, 33, 254)}}
+board = {(h, '1'): {'winRate': rate} for h, rate in ((11,.50),(33,.49),(254,.53))}
+names.update({254: '蔚', 33: '龙龟'})
+from app.lol.draftgap import estimates
+from math import isclose
+history = {str(h): {'statsByRole': {role: {'games': 10000, 'wins': 5000}}}
+           for h, role in ((254, '1'), (22, '3'), (11, '1'))}
+vi = history['254']['statsByRole']['1']
+vi['synergy'] = {'3': {'22': {'games': 1000, 'wins': 600}}}
+history['22']['statsByRole']['3']['synergy'] = {'1': {'254': {'games': 1000, 'wins': 600}}}
+vi['matchup'] = {'1': {'11': {'games': 1000, 'wins': 400}}}
+history['11']['statsByRole']['1']['matchup'] = {'1': {'254': {'games': 1000, 'wins': 600}}}
+rates, _ = estimates(history, history, [(254,'1'), (22,'3')], [], {})
+assert isclose(rates['original'], .55)  # Neutral 1000-game prior.
+rates, _ = estimates(history, history, [(254,'1'), (22,'3')], [(11,'1')], {})
+assert isclose(rates['original'], .5)  # Equal and opposite interaction ratings.
+opgg.session = SimpleNamespace(closed=False)
+window._gapInputs = (patch, patch, {'cn': board, 'kr': board})
+window._gapTier = window.tierComboBox.currentData()
+window._gapRefreshAt = time.monotonic() + 900
 text = update([11, 23, 222])
-assert not window.masterLabel.isHidden() and '分路推测' in text and '1. 蔚' in text and '打野克制榜可打剑圣' in text, text
-text = update([11, 33, 23])
-assert '打野待确认' in text
+assert '1. 蔚' in text and '国服' in text and '原版' in text and '补前排' not in text, text
+window.jungleOrder.setCurrentIndex(window.jungleOrder.findData('original'))
+assert '1. 龙龟' in panel_text()  # Equal original rates break ties by champion ID.
+window.jungleOrder.setCurrentIndex(0)
 window.enemyJungle.setCurrentIndex(window.enemyJungle.findData(11))
-assert '手动指定' in panel_text() and '1. 蔚' in panel_text()
+assert '（手动）剑圣' in panel_text()
+assert '龙龟' not in update([11], banned=[33])
 window.enemyJungle.setCurrentIndex(0)
-session['theirTeam'][0]['spell1Id'] = 11
-window.refreshDraftMaster()
-assert '客户端分路或惩戒' in panel_text()
+opgg.session = None
 window.hide()
 window.onGameStatus('InProgress')
 assert '对局中' in window.reviewEntry.text() and window.masterList.isHidden()
@@ -127,7 +147,7 @@ local['assignedPosition']='jungle'
 flow['gameData']['queue']['id'] = 420
 window._displayedTierPayload={'data':{'JUNGLE':rows}}
 text = update([99,142,202], [22,101,103])
-assert window.masterList.count() > 3 and '52.6%' in text
+assert window.masterList.count() == 0 and '等待统计服务连接' in text
 assert all(not window.masterList.item(i).icon().isNull() for i in range(window.masterList.count()))
 # The user's Poppy support game: actual interruptible abilities, not generic mobility.
 enemies = {36, 104, 7, 67, 136}
