@@ -5,11 +5,11 @@ QLabel {
 
 QLabel#name {
     color: white;
-    font: bold 32px 'Segoe UI', 'Microsoft YaHei';
+    font: bold 24px 'Segoe UI', 'Microsoft YaHei';
 }
 
 QLabel#tagLineLabel {
-    font: 16px;
+    font: 13px;
     color: rgb(200, 200, 200);
 }
 
@@ -54,8 +54,8 @@ TeammateInfoBar>#lossesLabel {
 }
 
 GameInfoBar {
-    border-radius: 6px;
-    border: 1px solid;
+    border-radius: 5px;
+    border: none;
 }
 
 GameInfoBar>QLabel {
@@ -74,6 +74,10 @@ QLabel#matchDay {
 QLabel#matchCaption {
     color: #c4cad6;
     font: 12px 'Segoe UI', 'Microsoft YaHei';
+}
+
+QLabel#matchChampion {
+    font: bold 14px 'Microsoft YaHei', 'Segoe UI';
 }
 
 QLabel#matchScore {

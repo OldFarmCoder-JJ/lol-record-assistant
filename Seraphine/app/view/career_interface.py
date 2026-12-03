@@ -55,7 +55,7 @@ class CareerInterface(SeraphineInterface):
         self.icon = RoundLevelAvatar('app/resource/images/champion-0.png',
                                      0,
                                      1,
-                                     parent=self)
+                                     diameter=72, parent=self)
         self.name = NameLabel(self.tr("Connecting..."))
         # self.serviceLabel = QLabel()
         self.tagLineLabel = TagLineLabel()
@@ -64,7 +64,7 @@ class CareerInterface(SeraphineInterface):
         self.nameTagLineLayout = QVBoxLayout()
         self.subtitleLayout = QHBoxLayout()
 
-        self.buttonsLayout = QVBoxLayout()
+        self.buttonsLayout = QHBoxLayout()
         self.backToMeButton = PushButton(self.tr("Back to me"))
         self.refreshButton = PushButton(self.tr("Refresh"))
         self.searchButton = PushButton(self.tr("Game history"))
@@ -107,7 +107,7 @@ class CareerInterface(SeraphineInterface):
         # self.serviceLabel.setContentsMargins(0, 0, 5, 0)
 
         self.tagLineLabel.setVisible(False)
-        self.tagLineLabel.setAlignment(Qt.AlignCenter)
+        self.tagLineLabel.setAlignment(Qt.AlignLeft)
 
         self.copyButton.setFixedSize(26, 26)
         self.copyButton.setEnabled(False)
@@ -202,12 +202,7 @@ class CareerInterface(SeraphineInterface):
         self.nameButtonLayout.addSpacing(5)
         self.nameButtonLayout.addWidget(self.copyButton)
 
-        self.nameLevelVLayout.addSpacerItem(
-            QSpacerItem(1, 25, QSizePolicy.Minimum, QSizePolicy.Fixed))
         self.nameLevelVLayout.addLayout(self.nameButtonLayout)
-        # self.nameLevelVLayout.addWidget(self.level, alignment=Qt.AlignCenter)
-        self.nameLevelVLayout.addSpacerItem(
-            QSpacerItem(1, 25, QSizePolicy.Minimum, QSizePolicy.Fixed))
 
         self.recentInfoHLayout.setSpacing(15)
         self.recentInfoHLayout.addWidget(self.recent20GamesLabel,
@@ -221,8 +216,6 @@ class CareerInterface(SeraphineInterface):
         self.recentInfoHLayout.addSpacerItem(
             QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
         self.recentInfoHLayout.addWidget(
-            self.championsCard, alignment=Qt.AlignCenter)
-        self.recentInfoHLayout.addWidget(
             self.recentTeamButton, alignment=Qt.AlignCenter)
         self.recentInfoHLayout.addWidget(self.filterComboBox,
                                          alignment=Qt.AlignCenter)
@@ -231,12 +224,8 @@ class CareerInterface(SeraphineInterface):
         # 33 == self.filterComboBox.height()
         self.recentTeamButton.setFixedHeight(33)
 
-        self.IconNameHBoxLayout.addSpacing(
-            self.backToMeButton.sizeHint().width())
-        self.IconNameHBoxLayout.addItem(
-            QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
         self.IconNameHBoxLayout.addWidget(self.icon)
-        self.IconNameHBoxLayout.addSpacing(20)
+        self.IconNameHBoxLayout.addSpacing(8)
         self.IconNameHBoxLayout.addLayout(self.nameLevelVLayout)
         self.IconNameHBoxLayout.addItem(
             QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
@@ -254,15 +243,16 @@ class CareerInterface(SeraphineInterface):
         self.vBoxLayout.addWidget(self.progressRing, alignment=Qt.AlignCenter)
 
         self.vBoxLayout.addLayout(self.IconNameHBoxLayout)
-        self.vBoxLayout.addSpacing(20)
+        self.vBoxLayout.addSpacing(4)
         self.vBoxLayout.addWidget(self.rankTable)
         self.vBoxLayout.addSpacing(5)
         self.vBoxLayout.addLayout(self.recentInfoHLayout)
         self.vBoxLayout.addSpacing(5)
-        self.vBoxLayout.addWidget(self.gameInfoArea)
+        self.vBoxLayout.addWidget(self.championsCard, alignment=Qt.AlignLeft)
+        self.vBoxLayout.addWidget(self.gameInfoArea, 1)
         self.vBoxLayout.addSpacing(10)
 
-        self.vBoxLayout.setContentsMargins(30, 32, 30, 20)
+        self.vBoxLayout.setContentsMargins(20, 14, 20, 12)
 
         self.setLoadingPageEnabled(True)
 
@@ -279,7 +269,7 @@ class CareerInterface(SeraphineInterface):
         self.rankTable.setVisible(not enable)
         self.recent20GamesLabel.setVisible(not enable)
         self.filterComboBox.setVisible(not enable)
-        self.championsCard.setVisible(not enable)
+        self.championsCard.setVisible(not enable and self.championsCard.hBoxLayout.count() > 0)
         self.recentTeamButton.setVisible(not enable)
         self.winsLabel.setVisible(not enable)
         self.lossesLabel.setVisible(not enable)
@@ -300,7 +290,8 @@ class CareerInterface(SeraphineInterface):
                 self.rankTable.setItem(i, j, item)
 
         self.rankTable.resizeColumnsToContents()
-        self.rankTable.resizeRowsToContents()
+        for row in range(self.rankTable.rowCount()):
+            self.rankTable.setRowHeight(row, 32)
         # self.table.setFixedWidth(self.table.viewportSizeHint().width())
         self.rankTable.setFixedHeight(
             self.rankTable.viewportSizeHint().height() + 4)

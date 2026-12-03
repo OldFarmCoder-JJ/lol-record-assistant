@@ -209,7 +209,7 @@ class Config(QConfig):
         "General", "EnableSilent", False, BoolValidator())
 
     windowSize = ConfigItem("Personalization", "WindowSize", QSize(
-        1134, 826), None, QSizeSerializer())
+        1080, 720), None, QSizeSerializer())
 
     enableAutoSetSpells = ConfigItem(
         "Functions", "EnableAutoSetSpells", False, BoolValidator())
@@ -242,7 +242,7 @@ class Config(QConfig):
 
 YEAR = 2023
 AUTHOR = "Zzaphkiel"
-VERSION = "1.7.6"
+VERSION = "1.7.7"
 BETA = None
 FEEDBACK_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant/issues"
 GITHUB_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant"

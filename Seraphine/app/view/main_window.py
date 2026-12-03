@@ -11,8 +11,8 @@ import pyperclip
 import asyncio
 from aiohttp.client_exceptions import ClientConnectorError
 from qasync import asyncClose, asyncSlot
-from PyQt5.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer, QPoint
-from PyQt5.QtGui import QIcon, QImage
+from PyQt5.QtCore import Qt, pyqtSignal, QSize, QTimer
+from PyQt5.QtGui import QIcon, QImage, QCursor
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
 from app.common.qfluentwidgets import (NavigationItemPosition, InfoBar, InfoBarPosition, Action,
@@ -67,8 +67,6 @@ class MainWindow(FluentWindow):
         super().__init__()
 
         logger.critical(f"Seraphine started, version: {BETA or VERSION}", TAG)
-
-        self.windowSize = cfg.get(cfg.windowSize)
 
         self.__initConfig()
         self.__initWindow()
@@ -265,17 +263,18 @@ class MainWindow(FluentWindow):
         self.mainWindowHide.connect(self.__onWindowHide)
 
     def __initWindow(self):
-        desktop = QApplication.desktop().availableGeometry()
-        w, h = desktop.width(), desktop.height()
-
-        # Don't let the window's floor be taller/wider than the actual screen
-        # (e.g. 1366x768 laptops have ~728px of usable height): the old fixed
-        # 1134x826 minimum didn't fit and clipped the bottom of the window
-        # off-screen, with no way to shrink it back down.
-        self.setMinimumSize(min(1134, w), min(826, h))
-
-        self.windowSize = QSize(min(self.windowSize.width(), w),
-                                 min(self.windowSize.height(), h))
+        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        area = screen.availableGeometry()
+        limit = QSize(max(1, area.width() * 94 // 100),
+                      max(1, area.height() * 92 // 100))
+        minimum = QSize(760, 480).boundedTo(limit)
+        preferred = QSize(1080, 720).boundedTo(limit)
+        saved = cfg.get(cfg.windowSize)
+        if (saved.isEmpty() or (saved.width() >= limit.width()
+                                and saved.height() >= limit.height())):
+            saved = preferred
+        self.setMinimumSize(minimum)
+        self.windowSize = saved.boundedTo(limit).expandedTo(minimum)
         self.resize(self.windowSize)
 
         self.setWindowIcon(QIcon("app/resource/images/logo.png"))
@@ -291,7 +290,8 @@ class MainWindow(FluentWindow):
         self.splashScreen.setIconSize(QSize(106, 106))
         self.splashScreen.raise_()
 
-        self.move(w // 2 - self.width() // 2, h // 2 - self.height() // 2)
+        self.move(area.x() + (area.width() - self.width()) // 2,
+                  area.y() + (area.height() - self.height()) // 2)
 
         self.show()
 
@@ -1097,12 +1097,8 @@ class MainWindow(FluentWindow):
         widget: SmoothScrollArea = self.stackedWidget.view.currentWidget()
         widget.delegate.vScrollBar.resetValue(0)
 
-    def eventFilter(self, obj, e: QEvent):
-        # Fix #553, #560
-        if e.type() == QEvent.Type.Resize:
-            self.windowSize = self.size()
-
-        if e.type() == QEvent.Type.Move:
-            self.resize(self.windowSize)
-
-        return super().eventFilter(obj, e)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        transient = Qt.WindowMaximized | Qt.WindowFullScreen | Qt.WindowMinimized
+        if not self.windowState() & transient:
+            self.windowSize = event.size()

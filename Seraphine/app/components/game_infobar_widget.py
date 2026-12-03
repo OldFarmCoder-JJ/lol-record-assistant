@@ -1,6 +1,6 @@
-from PyQt5.QtCore import Qt, QRect
+from PyQt5.QtCore import Qt, QRect, QPropertyAnimation, QEasingCurve
 from PyQt5.QtWidgets import (
-    QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QToolButton, QSizePolicy)
+    QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QToolButton, QSizePolicy, QApplication, QWIDGETSIZE_MAX)
 from PyQt5.QtGui import QPen, QPainter, QColor
 
 from app.common.qfluentwidgets import isDarkTheme, PushButton
@@ -49,6 +49,14 @@ class RoundIconWithLevel(QWidget):
         self.setFixedSize(64, 58)
 
 
+class ResultLabel(ColorLabel):
+    def setColor(self, normal, hover, pressed, border):
+        # Mix with the theme foreground so even vivid custom colors stay legible.
+        ink = 245 if isDarkTheme() else 20
+        channels = [(channel + ink) // 2 for channel in normal.getRgb()[:3]]
+        self.setStyleSheet(f"color: {QColor(*channels).name()}; font-weight: bold;")
+
+
 class GameInfoBar(ColorAnimationFrame):
     def __init__(self, game, champion_name, parent=None):
         result = 'remake' if game['remake'] else ('win' if game['win'] else 'lose')
@@ -69,9 +77,11 @@ class GameInfoBar(ColorAnimationFrame):
             labels.addWidget(caption)
             summary.addLayout(labels, stretch)
 
-        column(QLabel(champion_name), game['position'] or game['map'], 3)
+        champion = QLabel(champion_name)
+        champion.setObjectName('matchChampion')
+        column(champion, game['position'] or game['map'], 3)
         result_text = {'remake': '重开', 'win': '胜利', 'lose': '失败'}[result]
-        column(ColorLabel(result_text, result), game['name'], 3)
+        column(ResultLabel(result_text, result), game['name'], 3)
         score = QLabel(f"{game['kills']} / {game['deaths']} / {game['assists']}")
         score.setObjectName('matchScore')
         column(score, '击杀 / 死亡 / 助攻', 3)
@@ -109,9 +119,36 @@ class GameInfoBar(ColorAnimationFrame):
         footer.addWidget(open_game)
         outer.addWidget(self.details)
         self.details.hide()
+        self.reveal = QPropertyAnimation(self.details, b'maximumHeight', self)
+        self.reveal.setDuration(165)
+        self.reveal.setEasingCurve(QEasingCurve.OutCubic)
+        self.reveal.finished.connect(self._finishReveal)
         self.toggle.toggled.connect(self.setExpanded)
         self.clicked.connect(self.toggle.toggle)
 
     def setExpanded(self, expanded):
-        self.details.setVisible(expanded)
+        self.reveal.stop()
         self.toggle.setArrowType(Qt.UpArrow if expanded else Qt.DownArrow)
+        if not QApplication.isEffectEnabled(Qt.UI_AnimateCombo):
+            self._finishReveal()
+            return
+        start = 0 if self.details.isHidden() else self.details.height()
+        end = self.details.sizeHint().height() if expanded else 0
+        self.details.setMaximumHeight(start)
+        self.details.show()
+        self.reveal.setStartValue(start)
+        self.reveal.setEndValue(end)
+        self.reveal.start()
+
+    def _finishReveal(self):
+        self.details.setVisible(self.toggle.isChecked())
+        self.details.setMaximumHeight(QWIDGETSIZE_MAX)
+
+    def setColor(self, normal, hover, pressed, border):
+        # Keep the player's result color on the edge, with a subdued row tint.
+        fills = [QColor(color) for color in (normal, hover, pressed)]
+        for fill, alpha in zip(fills, (9, 20, 32)):
+            fill.setAlpha(min(fill.alpha(), alpha))
+        super().setColor(*fills, border)
+        self.setStyleSheet(
+            f"GameInfoBar {{border-left: 3px solid {border.name(QColor.HexArgb)};}}")
