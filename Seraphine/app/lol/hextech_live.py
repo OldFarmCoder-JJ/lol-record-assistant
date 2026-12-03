@@ -1,6 +1,10 @@
 """Read-only Hextech draft state and recommendation ordering."""
 
 
+def grade_label(tier):
+    return {0: '特级', 1: '甲级', 2: '乙级', 3: '丙级', 4: '丁级'}.get(tier, '—')
+
+
 def is_hextech(flow):
     queue = (flow.get('gameData') or {}).get('queue') or {}
     return queue.get('id') == 2400 or queue.get('gameMode') == 'KIWI'
@@ -50,13 +54,13 @@ def reroll_advice(rows, names):
         return 'unknown', '有候选缺少官方评级，暂不判断是否刷新。'
     candidates.sort(key=augment_order)
     best = candidates[0]
-    title = best['name'] + '（' + 'SABCD'[best['tier']] + '级）'
+    title = best['name'] + '（' + grade_label(best['tier']) + '）'
     if best['tier'] >= 3:
-        return 'reroll', ('建议刷新一下（若还有次数）：三个候选均为 C / D 级。'
+        return 'reroll', ('建议刷新一下（若还有次数）：三个候选均为丙级或丁级。'
                           '\n若没有刷新次数，可优先参考：' + title + '。')
     if best['tier'] <= 1:
         return 'keep', '已有较高评级候选，建议保留刷新次数。\n优先参考：' + title + '。'
-    return 'keep', '有 B 级候选可用，优先保留刷新次数。\n可参考：' + title + '。'
+    return 'keep', '有乙级候选可用，优先保留刷新次数。\n可参考：' + title + '。'
 
 
 def game_champion(flow, account):

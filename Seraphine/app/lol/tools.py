@@ -1,3 +1,4 @@
+from typing import NamedTuple
 import itertools
 import time
 import ctypes
@@ -7,7 +8,7 @@ import asyncio
 from PyQt5.QtCore import QObject
 
 from .exceptions import SummonerRankInfoNotFound
-from ..common.config import cfg, Language
+from ..common.config import cfg
 from ..lol.connector import connector
 from ..common.signals import signalBus
 
@@ -76,30 +77,53 @@ class ToolsTranslator(QObject):
         self.unknown = self.tr("Unknown")
 
 
+RANK_NAMES = {
+    'Iron': ['坚韧黑铁', '黑铁'],
+    'Bronze': ['英勇黄铜', '黄铜'],
+    'Silver': ['不屈白银', '白银'],
+    'Gold': ['荣耀黄金', '黄金'],
+    'Platinum': ['华贵铂金', '铂金'],
+    'Emerald': ['流光翡翠', '翡翠'],
+    'Diamond': ['璀璨钻石', '钻石'],
+    'Master': ['超凡大师', '大师'],
+    'Grandmaster': ['傲世宗师', '宗师'],
+    'Challenger': ['最强王者', '王者'],
+}
+
+
+class RankBadge(NamedTuple):
+    text: str
+    icon: str
+    description: str
+
+
 def translateTier(orig: str, short=False) -> str:
-    if orig == '':
-        return "--"
+    key = (orig or '').capitalize()
+    if key not in RANK_NAMES:
+        return '--'
+    if cfg.language.value.isChinese:
+        return RANK_NAMES[key][int(short)]
+    return key
 
-    maps = {
-        'Iron': ['坚韧黑铁', '黑铁'],
-        'Bronze': ['英勇黄铜', '黄铜'],
-        'Silver': ['不屈白银', '白银'],
-        'Gold': ['荣耀黄金', '黄金'],
-        'Platinum': ['华贵铂金', '铂金'],
-        'Emerald': ['流光翡翠', '翡翠'],
-        'Diamond': ['璀璨钻石', '钻石'],
-        'Master': ['超凡大师', '大师'],
-        'Grandmaster': ['傲世宗师', '宗师'],
-        'Challenger': ['最强王者', '王者'],
-    }
 
-    index = 1 if short else 0
+def rankDivision(value):
+    if cfg.language.value.isChinese:
+        return {'I': '一', 'II': '二', 'III': '三', 'IV': '四', 'V': '五'}.get(value, '')
+    return '' if value in (None, 'NA') else value
 
-    # 只有中文才需要翻译段位名
-    if cfg.language.value == Language.CHINESE_SIMPLIFIED:
-        return maps[orig.capitalize()][index]
-    else:
-        return orig.capitalize()
+
+def rankBadge(tier, division, current=False):
+    key = (tier or '').capitalize()
+    if current and tier is not None and key in ('', 'Unranked'):
+        text = ToolsTranslator().unranked
+        return RankBadge(text, 'app/resource/images/unranked.png', text)
+    if key not in RANK_NAMES:
+        return RankBadge('--', '', '--')
+    division = rankDivision(division)
+    sep = '' if cfg.language.value.isChinese else ' '
+    text = sep.join(filter(None, [translateTier(key, True), division]))
+    full = sep.join(filter(None, [translateTier(key), division]))
+    return RankBadge(text, f'app/resource/images/{key.lower()}.png', full)
 
 
 def timeStampToStr(stamp):
@@ -457,7 +481,7 @@ async def parseGameDetailData(puuid, game):
                                 'RANKED_FLEX_SR'] if queueId == 440 else rank['RANKED_SOLO_5x5']
 
                             tier = rankInfo['tier']
-                            division = rankInfo['division']
+                            division = rankDivision(rankInfo['division'])
                             lp = rankInfo['leaguePoints']
 
                             if tier == '':
@@ -659,13 +683,13 @@ def parseRankInfo(info):
         "solo": {
             "tier": soloTier,
             "icon": soloIcon,
-            "division": soloDivision,
+            "division": rankDivision(soloDivision),
             "lp": soloRankInfo["leaguePoints"],
         },
         "flex": {
             "tier": flexTier,
             "icon": flexIcon,
-            "division": flexDivision,
+            "division": rankDivision(flexDivision),
             "lp": flexRankInfo["leaguePoints"],
         },
     }
@@ -717,13 +741,13 @@ def parseRankInfoFromSGP(info):
         "solo": {
             "tier": soloTier,
             "icon": soloIcon,
-            "division": soloDivision,
+            "division": rankDivision(soloDivision),
             "lp": soloRankInfo["leaguePoints"],
         },
         "flex": {
             "tier": flexTier,
             "icon": flexIcon,
-            "division": flexDivision,
+            "division": rankDivision(flexDivision),
             "lp": flexRankInfo["leaguePoints"],
         },
     }
@@ -733,28 +757,14 @@ def parseDetailRankInfo(rankInfo):
     pt = ToolsTranslator()
 
     def parseQueue(queueType, label):
-        info = rankInfo['queueMap'][queueType]
-
-        tier = translateTier(info['tier'])
-        division = info['division']
-        if tier == '--' or division == 'NA':
-            division = ""
-
-        highestTier = translateTier(info['highestTier'])
-        highestDivision = info['highestDivision']
-        if highestTier == '--' or highestDivision == 'NA':
-            highestDivision = ""
-
-        previousSeasonEndTier = translateTier(info['previousSeasonEndTier'])
-        previousSeasonEndDivision = info['previousSeasonEndDivision']
-        if previousSeasonEndTier == '--' or previousSeasonEndDivision == 'NA':
-            previousSeasonEndDivision = ""
-
-        wins = info['wins']
-        losses = info['losses']
+        info = rankInfo['queueMap'].get(queueType) or {}
+        if not info:
+            return [label] + ['--'] * 8
+        wins = info.get('wins') or 0
+        losses = info.get('losses') or 0
         total = wins + losses
         winRate = wins * 100 // total if total != 0 else 0
-        lp = info['leaguePoints']
+        lp = info.get('leaguePoints', '--')
 
         return [
             label,
@@ -762,10 +772,10 @@ def parseDetailRankInfo(rankInfo):
             str(winRate) + ' %' if total != 0 else '--',
             str(wins),
             str(losses),
-            f'{tier} {division}',
+            rankBadge(info.get('tier'), info.get('division'), current=True),
             str(lp),
-            f'{highestTier} {highestDivision}',
-            f'{previousSeasonEndTier} {previousSeasonEndDivision}',
+            rankBadge(info.get('highestTier'), info.get('highestDivision')),
+            rankBadge(info.get('previousSeasonEndTier'), info.get('previousSeasonEndDivision')),
         ]
 
     return [
@@ -834,7 +844,7 @@ async def parseTftGames(games, puuid):
         try:
             modeName = connector.manager.getNameMapByQueueId(queueId)['name']
         except:
-            modeName = "TFT"
+            modeName = "云顶之弈" if cfg.language.value.isChinese else "TFT"
 
         units = []
         for unit in me.get('units') or []:

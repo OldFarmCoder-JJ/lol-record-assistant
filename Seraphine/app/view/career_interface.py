@@ -4,7 +4,8 @@ import pyperclip
 from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QVBoxLayout, QSpacerItem,
                              QSizePolicy, QTableWidgetItem, QHeaderView,
                              QWidget, QFrame, QStackedWidget)
-from PyQt5.QtCore import Qt, QDate, pyqtSignal
+from PyQt5.QtCore import Qt, QDate, QSize, pyqtSignal
+from PyQt5.QtGui import QIcon
 from ..common.qfluentwidgets import (TableWidget, PushButton, ComboBox,
                                      SmoothScrollArea, ToolTipFilter, setCustomStyleSheet,
                                      ToolTipPosition, ToolButton, IndeterminateProgressRing,
@@ -24,7 +25,7 @@ from app.common.signals import signalBus
 from app.common.config import cfg
 from app.lol.connector import connector
 from app.lol.tools import (parseGames, parseTftGames, parseSummonerData,
-                           getRecentTeammates, parseDetailRankInfo, SERVERS_NAME, SERVERS_SUBSET)
+                           getRecentTeammates, parseDetailRankInfo, RankBadge, SERVERS_NAME, SERVERS_SUBSET)
 from ..components.seraphine_interface import SeraphineInterface
 
 
@@ -75,12 +76,12 @@ class CareerInterface(SeraphineInterface):
 
         self.recentInfoHLayout = QHBoxLayout()
         self.recent20GamesLabel = QLabel(
-            self.tr('Recent matches') + " " + self.tr('(Last') + " None " +
+            self.tr('Recent matches') + " " + self.tr('(Last') + " — " +
             self.tr('games)'))
-        self.winsLabel = ColorLabel(self.tr("Wins:") + " None", 'win')
-        self.lossesLabel = ColorLabel(self.tr("Losses:") + " None", 'lose')
+        self.winsLabel = ColorLabel(self.tr("Wins:") + " —", 'win')
+        self.lossesLabel = ColorLabel(self.tr("Losses:") + " —", 'lose')
         self.kdaLabel = QLabel(
-            self.tr("KDA:") + " None / None / None" + self.tr("(") + "0" + self.tr(")"))
+            self.tr("KDA:") + " — / — / —" + self.tr("(") + "0" + self.tr(")"))
         self.championsCard = ChampionsCard()
         self.recentTeamButton = PushButton(self.tr("Recent teammates"))
         self.filterComboBox = ComboBox()
@@ -133,6 +134,7 @@ class CareerInterface(SeraphineInterface):
 
         self.recentTeamButton.setEnabled(True)
 
+        self.rankTable.setIconSize(QSize(24, 24))
         self.rankTable.setRowCount(3)
         self.rankTable.setColumnCount(9)
         self.rankTable.verticalHeader().hide()
@@ -282,9 +284,16 @@ class CareerInterface(SeraphineInterface):
         self.progressRing.setVisible(enable)
 
     def __updateTable(self):
+        self.rankTable.clearContents()
         for i, line in enumerate(self.rankInfo):
             for j, data in enumerate(line):
-                item = QTableWidgetItem(data)
+                if isinstance(data, RankBadge):
+                    item = QTableWidgetItem(data.text)
+                    if data.icon:
+                        item.setIcon(QIcon(data.icon))
+                    item.setToolTip(data.description)
+                else:
+                    item = QTableWidgetItem(data)
                 item.setTextAlignment(Qt.AlignHCenter | Qt.AlignVCenter)
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 self.rankTable.setItem(i, j, item)
@@ -295,8 +304,10 @@ class CareerInterface(SeraphineInterface):
         # self.table.setFixedWidth(self.table.viewportSizeHint().width())
         self.rankTable.setFixedHeight(
             self.rankTable.viewportSizeHint().height() + 4)
-        self.rankTable.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch)
+        header = self.rankTable.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Stretch)
+        for column in (0, 5, 7, 8):
+            header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
 
     def initTableStyle(self):
         light = '''
@@ -325,7 +336,8 @@ class CareerInterface(SeraphineInterface):
             }
         '''
 
-        setCustomStyleSheet(self.rankTable, light, dark)
+        cellStyle = "QTableView::item { padding-left: 3px; padding-right: 3px; }"
+        setCustomStyleSheet(self.rankTable, light + cellStyle, dark + cellStyle)
 
     def __connectSignalToSlot(self):
         self.backToMeButton.clicked.connect(self.__changeToCurrentSummoner)
@@ -352,7 +364,7 @@ class CareerInterface(SeraphineInterface):
         xpUntilNextLevel = info['xpUntilNextLevel']
 
         self.name.setText(name)
-        levelStr = str(level) if level != -1 else "None"
+        levelStr = str(level) if level != -1 else "—"
         self.icon.updateIcon(icon, xpSinceLastLevel,
                              xpUntilNextLevel, levelStr)
 
@@ -435,7 +447,7 @@ class CareerInterface(SeraphineInterface):
             self.showTagLine = False
             self.tagLineLabel.setText("")
 
-        levelStr = str(level) if level != -1 else "None"
+        levelStr = str(level) if level != -1 else "—"
         self.icon.updateIcon(icon, xpSinceLastLevel,
                              xpUntilNextLevel, levelStr)
         self.name.setText(name)
@@ -479,7 +491,7 @@ class CareerInterface(SeraphineInterface):
 
         else:
             self.recent20GamesLabel.setText(
-                f"{self.tr('Recent matches')} {self.tr('(Last')} None {self.tr('games)')}"
+                f"{self.tr('Recent matches')} {self.tr('(Last')} — {self.tr('games)')}"
             )
             self.winsLabel.setText(f"{self.tr('Wins:')} 0")
             self.lossesLabel.setText(f"{self.tr('Losses:')} 0")

@@ -14,7 +14,7 @@ from app.common.signals import signalBus
 from app.common.qfluentwidgets import BodyLabel, CheckBox, PushButton
 from app.lol.connector import connector
 from app.lol.opgg import opgg
-from app.lol.hextech_live import is_hextech, draft_choices, augment_order, game_champion, reroll_advice
+from app.lol.hextech_live import is_hextech, draft_choices, augment_order, game_champion, reroll_advice, grade_label
 
 PLAYING = ('GameStart', 'InProgress', 'Reconnect')
 TERMINAL = ('None', 'Lobby', 'Matchmaking', 'ReadyCheck', 'PreEndOfGame',
@@ -82,7 +82,7 @@ class HextechOverlay(QWidget):
         layout.addWidget(self.summary)
         self.rerollHint = QLabel('')
         self.rerollHint.setWordWrap(True)
-        self.rerollHint.setToolTip('按当前英雄的官方评级判断：三个候选均为 C / D 级才建议刷新。'
+        self.rerollHint.setToolTip('按当前英雄的官方评级判断：三个候选均为丙级或丁级才建议刷新。'
                                    '未读取剩余刷新次数，也未结合装备、已选海克斯和阵容。')
         layout.addWidget(self.rerollHint)
         self.table = QTableWidget(0, 4)
@@ -231,7 +231,7 @@ class HextechOverlay(QWidget):
         self.table.setRowCount(len(rows))
         for index, row in enumerate(rows):
             tier = row.get('tier')
-            values = [row['name'], 'SABCD'[tier] if tier in range(5) else '—',
+            values = [row['name'], grade_label(tier),
                       str(row['rank']), f"{row['popular']:.2f}%"]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)

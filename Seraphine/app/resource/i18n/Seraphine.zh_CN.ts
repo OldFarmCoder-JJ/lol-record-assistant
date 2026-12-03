@@ -678,6 +678,38 @@ If champions set by lane are not available, default settings will be used.</sour
 <context>
     <name>CareerInterface</name>
     <message>
+        <source>Ranked TFT</source>
+        <translation>云顶排位</translation>
+    </message>
+    <message>
+        <source>ARAM: Mayhem</source>
+        <translation>海克斯大乱斗</translation>
+    </message>
+    <message>
+        <source>Teamfight Tactics</source>
+        <translation>云顶之弈</translation>
+    </message>
+    <message>
+        <source>League Classic</source>
+        <translation>经典召唤师峡谷</translation>
+    </message>
+    <message>
+        <source>ARAM: Mayhem Classic-ish</source>
+        <translation>经典海克斯大乱斗</translation>
+    </message>
+    <message>
+        <source>Top 4:</source>
+        <translation>前四名：</translation>
+    </message>
+    <message>
+        <source>Bottom 4:</source>
+        <translation>后四名：</translation>
+    </message>
+    <message>
+        <source>Avg placement:</source>
+        <translation>平均名次：</translation>
+    </message>
+    <message>
         <location filename="../../view/career_interface.py" line="139"/>
         <source>Game Type</source>
         <translation>类型</translation>
@@ -790,7 +822,7 @@ If champions set by lane are not available, default settings will be used.</sour
     <message>
         <location filename="../../view/career_interface.py" line="81"/>
         <source>KDA:</source>
-        <translation>KDA：</translation>
+        <translation>击杀/死亡/助攻：</translation>
     </message>
     <message>
         <location filename="../../view/career_interface.py" line="139"/>
@@ -1711,6 +1743,18 @@ If champions set by lane are not available, default settings will be used.</sour
 <context>
     <name>ModeCheckButtonsGroup</name>
     <message>
+        <source>ARAM: Mayhem</source>
+        <translation>海克斯大乱斗</translation>
+    </message>
+    <message>
+        <source>League Classic</source>
+        <translation>经典召唤师峡谷</translation>
+    </message>
+    <message>
+        <source>ARAM: Mayhem Classic-ish</source>
+        <translation>经典海克斯大乱斗</translation>
+    </message>
+    <message>
         <location filename="../../components/setting_cards.py" line="555"/>
         <source>Show All</source>
         <translation>不筛选</translation>
@@ -2062,6 +2106,10 @@ If champions set by lane are not available, default settings will be used.</sour
 </context>
 <context>
     <name>OpggWindow</name>
+    <message>
+        <source>Please check your network connection</source>
+        <translation>请检查网络连接</translation>
+    </message>
     <message>
         <location filename="../../view/opgg_window.py" line="168"/>
         <source>Show Tier / Build</source>
@@ -2490,6 +2538,18 @@ If champions set by lane are not available, default settings will be used.</sour
 <context>
     <name>QueueFilterCard</name>
     <message>
+        <source>ARAM: Mayhem:</source>
+        <translation>海克斯大乱斗：</translation>
+    </message>
+    <message>
+        <source>League Classic:</source>
+        <translation>经典召唤师峡谷：</translation>
+    </message>
+    <message>
+        <source>ARAM: Mayhem Classic-ish:</source>
+        <translation>经典海克斯大乱斗：</translation>
+    </message>
+    <message>
         <location filename="../../components/setting_cards.py" line="670"/>
         <source>Normal:</source>
         <translation>匹配模式：</translation>
@@ -2564,6 +2624,18 @@ If champions set by lane are not available, default settings will be used.</sour
 </context>
 <context>
     <name>SearchInterface</name>
+    <message>
+        <source>ARAM: Mayhem</source>
+        <translation>海克斯大乱斗</translation>
+    </message>
+    <message>
+        <source>League Classic</source>
+        <translation>经典召唤师峡谷</translation>
+    </message>
+    <message>
+        <source>ARAM: Mayhem Classic-ish</source>
+        <translation>经典海克斯大乱斗</translation>
+    </message>
     <message>
         <location filename="../../view/search_interface.py" line="1129"/>
         <source>Career</source>
@@ -3306,6 +3378,10 @@ when they are used by Seraphine, which will cost more time</source>
 <context>
     <name>TeamView</name>
     <message>
+        <source>Damage</source>
+        <translation>伤害</translation>
+    </message>
+    <message>
         <location filename="../../view/search_interface.py" line="630"/>
         <source>Winner</source>
         <translation>胜方</translation>
@@ -3414,6 +3490,10 @@ when they are used by Seraphine, which will cost more time</source>
 </context>
 <context>
     <name>ToolsTranslator</name>
+    <message>
+        <source>Ranked TFT</source>
+        <translation>云顶排位</translation>
+    </message>
     <message>
         <location filename="../../lol/tools.py" line="33"/>
         <source>TOP</source>
@@ -3604,6 +3684,57 @@ when they are used by Seraphine, which will cost more time</source>
         <location filename="../../components/setting_cards.py" line="232"/>
         <source>Choose color</source>
         <translation type="obsolete">自定义颜色</translation>
+    </message>
+</context>
+<context>
+    <name>SplashesSelectWidget</name>
+    <message>
+        <source>OK</source>
+        <translation>确定</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+</context>
+<context>
+    <name>TftGameInfoBar</name>
+    <message>
+        <source>Level</source>
+        <translation>等级</translation>
+    </message>
+</context>
+<context>
+    <name>ClassicRunesWidget</name>
+    <message>
+        <source>Classic Runes</source>
+        <translation>经典符文</translation>
+    </message>
+    <message>
+        <source>Games</source>
+        <translation>场次</translation>
+    </message>
+    <message>
+        <source>Win rate</source>
+        <translation>胜率</translation>
+    </message>
+</context>
+<context>
+    <name>LegacyMasteriesWidget</name>
+    <message>
+        <source>Legacy Masteries</source>
+        <translation>旧版天赋</translation>
+    </message>
+</context>
+<context>
+    <name>TierInterface</name>
+    <message>
+        <source>Win Rate</source>
+        <translation>胜率</translation>
     </message>
 </context>
 </TS>

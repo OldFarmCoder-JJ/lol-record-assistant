@@ -15,7 +15,18 @@ class Language(Enum):
     CHINESE_SIMPLIFIED = QLocale(QLocale.Chinese, QLocale.China)
     ENGLISH = QLocale(QLocale.English)
     PORTUGUESE = QLocale(QLocale.Portuguese)
-    AUTO = QLocale()
+    AUTO = "Auto"
+
+    @property
+    def locale(self):
+        locale = QLocale.system() if self is Language.AUTO else self.value
+        if locale.language() == QLocale.Chinese:
+            return Language.CHINESE_SIMPLIFIED.value
+        return locale
+
+    @property
+    def isChinese(self):
+        return self.locale.language() == QLocale.Chinese
 
 
 class LanguageSerializer(ConfigSerializer):
@@ -76,7 +87,7 @@ class Config(QConfig):
 
     language = OptionsConfigItem("Personalization",
                                  "Language",
-                                 Language.AUTO,
+                                 Language.CHINESE_SIMPLIFIED,
                                  OptionsValidator(Language),
                                  LanguageSerializer(),
                                  restart=True)
@@ -242,7 +253,7 @@ class Config(QConfig):
 
 YEAR = 2023
 AUTHOR = "Zzaphkiel"
-VERSION = "1.7.7"
+VERSION = "1.7.8"
 BETA = None
 FEEDBACK_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant/issues"
 GITHUB_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant"

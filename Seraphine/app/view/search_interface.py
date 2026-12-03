@@ -630,7 +630,7 @@ class TeamView(QFrame, ColorChangeable):
 
         if isCherry:
             self.teamResultLabel.setText(result)
-        elif win == "Win":
+        elif win is True or str(win).lower() in ("win", "true"):
             self.teamResultLabel.setText(self.tr("Winner"))
             self.teamResultLabel.setType('win')
             self.setType('win')
@@ -651,7 +651,7 @@ class TeamView(QFrame, ColorChangeable):
         self.dragonIconLabel.setPicture(dragonIcon)
         self.riftHeraldIconLabel.setPicture(riftHeraldIcon)
 
-        self.dmgIconLabel.setText("DMG")
+        self.dmgIconLabel.setText(self.tr("Damage"))
 
         color = "white" if isDarkTheme() else "black"
         self.goldIconLabel.setPicture(f"app/resource/images/Gold_{color}.png")
@@ -1105,7 +1105,13 @@ class GameTab(ColorAnimationFrame):
         self.infoLayout.addWidget(self.slash2)
         self.infoLayout.addWidget(self.assists)
 
-        self.nameTimeKdaLayout.addWidget(self.modeName)
+        title = QHBoxLayout()
+        title.setSpacing(4)
+        title.addWidget(self.resultLabel)
+        self.modeName.setToolTip(self.modeName.text())
+        self.modeName.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        title.addWidget(self.modeName, 1)
+        self.nameTimeKdaLayout.addLayout(title)
         self.nameTimeKdaLayout.addLayout(self.infoLayout)
 
         self.vBoxLayout.setContentsMargins(7, 7, 7, 7)

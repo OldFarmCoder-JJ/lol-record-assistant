@@ -722,7 +722,13 @@ class GameTab(ColorAnimationFrame):
         self.infoLayout.addWidget(self.assists)
 
         self.nameTimeKdaLayout.setSpacing(0)
-        self.nameTimeKdaLayout.addWidget(self.modeName)
+        title = QHBoxLayout()
+        title.setSpacing(4)
+        title.addWidget(self.resultLabel)
+        self.modeName.setToolTip(self.modeName.text())
+        self.modeName.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        title.addWidget(self.modeName, 1)
+        self.nameTimeKdaLayout.addLayout(title)
         self.nameTimeKdaLayout.addLayout(self.infoLayout)
 
         self.hBoxLayout.addWidget(self.championIcon)

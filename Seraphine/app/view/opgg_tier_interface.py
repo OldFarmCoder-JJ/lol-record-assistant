@@ -660,7 +660,7 @@ class ListItem(ColorAnimationFrame):
         self.favoriteButton.setFocusPolicy(Qt.StrongFocus)
         self.favoriteButton.clicked.connect(lambda _: self.favoriteRequested.emit(self.championId))
         if info.get('source') == 'tencent-101':
-            self.tierLabel = BodyLabel('T' + str(info['tier']))
+            self.tierLabel = BodyLabel({0: '零档', 1: '一档', 2: '二档', 3: '三档', 4: '四档'}.get(info['tier'], '—'))
             self.tierLabel.setFixedWidth(28)
             self.tierLabel.setAlignment(Qt.AlignCenter)
             colors = {0: '#c291ff', 1: '#59afff', 2: '#40cbb5', 3: '#daa45f', 4: '#94a0b2'}

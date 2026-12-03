@@ -103,7 +103,7 @@ def parse_build(response, champion_id, definitions):
             grade = fields[5] if len(fields) > 5 else ''
             entry = {
                 'id': augment_id, 'championId': hero_id, 'rank': rank,
-                'name': definition.get('name_cn') or definition.get('name_en'),
+                'name': definition.get('name_cn') or f'强化符文 {augment_id}',
                 'rarity': RARITIES.get(definition.get('level')),
                 'tier': GRADES.get(grade), 'popular': pick_rate * 100,
                 'tooltip': definition.get('tooltip') or definition.get('desc') or '',

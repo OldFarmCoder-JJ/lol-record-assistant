@@ -15,7 +15,7 @@ import aiohttp
 import requests
 from PyQt5.QtCore import QObject
 
-from app.common.config import cfg, Language, LOCAL_PATH
+from app.common.config import cfg, LOCAL_PATH
 from app.common.logger import logger
 from app.common.signals import signalBus
 from app.common.util import getPortTokenServerByPid, getTasklistPath, getLolClientPid
@@ -1291,6 +1291,13 @@ class JsonManager:
                              for item in champions if "alias" in item}
 
         self.champions = {item: {"skins": {}} for item in self.champs.values()}
+        with open("app/resource/i18n/gamemodes.json", encoding="utf-8") as modes:
+            self.queueTranslations = json.load(modes)
+        self.queueNamesZh = {
+            value.strip().casefold(): chinese
+            for chinese, translations in self.queueTranslations.items()
+            for value in (translations.values() if isinstance(translations, dict) else [translations])
+        }
         self.queues = {
             # Some queues (e.g. League Classic's 4310) ship with an empty "name" and
             # only carry a human-readable label in "description".
@@ -1386,41 +1393,27 @@ class JsonManager:
         }
 
         key = mapId if mapId in maps else -1
-        # Map names are in English for every language except explicit
-        # Chinese -- this also covers Language.AUTO, which most users
-        # (including non-Chinese system locales) leave selected by default.
-        index = 0 if cfg.language.value == Language.CHINESE_SIMPLIFIED else 1
-
-        return maps[key][index]
+        return maps[key][0 if cfg.language.value.isChinese else 1]
 
     def getNameMapByQueueId(self, queueId):
+        locale = cfg.language.value.locale.name().split('_')[0]
         if queueId == 0:
-            return {
-                "name": "Custom" if cfg.language.value == Language.ENGLISH else 
-                       "Personalizado" if cfg.language.value == Language.PORTUGUESE else 
-                       "自定义"
-            }
+            return {"name": {"en": "Custom", "pt": "Personalizado"}.get(locale, "自定义")}
 
         data = self.queues[queueId]
-        mapId = data["mapId"]
         name = data["name"]
-
-        with open("app/resource/i18n/gamemodes.json", encoding="utf-8") as f:
-            translate = json.loads(f.read())
-            
-            if name in translate:
-                if isinstance(translate[name], dict):
-                    if cfg.language.value == Language.ENGLISH:
-                        name = translate[name]["en"]
-                    elif cfg.language.value == Language.PORTUGUESE:
-                        name = translate[name]["pt"]
-                else:
-                    # Handle old format for backward compatibility
-                    if cfg.language.value == Language.ENGLISH:
-                        name = translate[name]
-
-        map = self.getMapNameById(mapId)
-        return {"map": map, "name": name}
+        if cfg.language.value.isChinese:
+            known = {2400: '海克斯大乱斗', 2450: '经典海克斯大乱斗', 3280: '经典海克斯大乱斗',
+                     4310: '经典召唤师峡谷', 4320: '经典召唤师峡谷',
+                     3260: '经典召唤师峡谷', 3262: '经典召唤师峡谷'}
+            name = known.get(queueId) or self.queueNamesZh.get(name.strip().casefold(), name)
+        else:
+            names = self.queueTranslations.get(name, {})
+            if isinstance(names, dict):
+                name = names.get(locale, name)
+            elif locale == 'en':
+                name = names
+        return {"map": self.getMapNameById(data["mapId"]), "name": name}
 
     def getGameModeByQueueId(self, queueId):
         data = self.queues.get(queueId)

@@ -12,12 +12,13 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTableWi
 from app.common.qfluentwidgets import (SearchLineEdit, ComboBox, PushButton, TableWidget,
                                        SubtitleLabel, BodyLabel, CaptionLabel)
 from app.components.animation_frame import CardWidget
+from app.lol.hextech_live import grade_label
 from qfluentwidgets.components.widgets.table_view import TableItemDelegate
 
 
 class _TierItem(QTableWidgetItem):
     def __init__(self, tier):
-        super().__init__({0:'S',1:'A',2:'B',3:'C',4:'D'}.get(tier,'—'))
+        super().__init__(grade_label(tier))
         self.setData(Qt.UserRole, tier)
 
     def __lt__(self, other):
@@ -39,15 +40,15 @@ class _MayhemDelegate(TableItemDelegate):
             colors = {0:('#ce92ff','#7245df'),1:('#62baff','#237cc9'),
                       2:('#53d6c7','#1a9b8d'),3:('#ffbf72','#d38637'),4:('#b0b8c8','#687383')}
             top, bottom = colors.get(tier,('#a2aabb','#687383'))
-            x, y = rect.center().x()-12, rect.center().y()-15
+            x, y = rect.center().x()-18, rect.center().y()-15
             path = QPainterPath()
-            path.moveTo(x,y); path.lineTo(x+24,y); path.lineTo(x+24,y+24)
-            path.lineTo(x+12,y+31); path.lineTo(x,y+24); path.closeSubpath()
-            gradient=QLinearGradient(x,y,x+24,y+31)
+            path.moveTo(x,y); path.lineTo(x+36,y); path.lineTo(x+36,y+24)
+            path.lineTo(x+18,y+31); path.lineTo(x,y+24); path.closeSubpath()
+            gradient=QLinearGradient(x,y,x+36,y+31)
             gradient.setColorAt(0,QColor(top)); gradient.setColorAt(1,QColor(bottom))
             painter.setPen(Qt.NoPen); painter.setBrush(QBrush(gradient)); painter.drawPath(path)
-            painter.setPen(QColor('white')); painter.setFont(QFont('Segoe UI',11,QFont.Bold))
-            painter.drawText(QRectF(x,y,24,26),Qt.AlignCenter,index.data(Qt.DisplayRole))
+            painter.setPen(QColor('white')); painter.setFont(QFont('Microsoft YaHei',9,QFont.Bold))
+            painter.drawText(QRectF(x,y,36,26),Qt.AlignCenter,index.data(Qt.DisplayRole))
         else:
             painter.setPen(QColor('#eef0f7' if index.column() != 1 else '#aeb8cd'))
             painter.setFont(QFont('Microsoft YaHei',9,QFont.Bold if index.column()==0 else QFont.Normal))

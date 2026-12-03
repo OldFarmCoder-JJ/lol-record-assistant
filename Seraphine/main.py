@@ -45,7 +45,7 @@ def main():
     appCloseEvent = asyncio.Event()
     app.aboutToQuit.connect(appCloseEvent.set)
 
-    locale = cfg.get(cfg.language).value
+    locale = cfg.get(cfg.language).locale
     fluentTranslator = FluentTranslator(locale)
     seraphineTranslator = QTranslator()
     seraphineTranslator.load(locale, "Seraphine", ".", "./app/resource/i18n")
