@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-compact-test-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')
@@ -59,10 +59,12 @@ async def verify():
         assert window.personalStats.isHidden()
         window.grab().save(str(ROOT / name))
     # The personal page replaces, rather than shares, the ranking area.
-    await window._OpggWindow__togglePersonalStats.__wrapped__(window)
+    window.personalButton.click()
+    await asyncio.sleep(.03)
     assert window.stackedWidget.currentWidget() is window.personalStats
     assert window.personalStats.height() > 650
-    await window._OpggWindow__togglePersonalStats.__wrapped__(window)
+    window.rankButton.click()
+    await asyncio.sleep(.03)
     assert window.stackedWidget.currentWidget() is window.tierInterface
     window.modeComboBox.setCurrentIndex(window.modeComboBox.findData('aram_mayhem'))
     await window.updateAndSwitchTo(window.tierInterface, window.tierInterface)

@@ -7,7 +7,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-match-review-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')
@@ -114,14 +114,14 @@ async def verify():
         stats.queueCombo.setCurrentIndex(stats.queueCombo.findData('mayhem'))
         assert stats.table.rowCount() == 50 and '不足100场' in stats.status.text()
         stats.queueCombo.setCurrentIndex(stats.queueCombo.findData('ranked'))
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('champions'))
+        stats.viewTabs.widget('champions').click()
         assert stats.recentLimitCombo.isHidden() and stats.table.columnCount() == 6
         assert stats.table.item(0, 4).text() == '8.0 / 0.0 / 12.0'
         assert '完整KDA' in stats.table.item(0, 4).toolTip()
         for theme, suffix in ((Theme.LIGHT, 'light'), (Theme.DARK, 'dark')):
             setTheme(theme, save=False)
             for view in ('recent', 'champions'):
-                stats.viewCombo.setCurrentIndex(stats.viewCombo.findData(view))
+                stats.viewTabs.widget(view).click()
                 await asyncio.sleep(.1)
                 assert stats.refreshButton.geometry().right() < stats.width()
                 assert stats.queueCombo.geometry().right() < stats.width()
@@ -144,7 +144,7 @@ async def verify():
         assert stats.table.item(0, 4).text() == '—'
         # Requests carry the queue/depth selected at request start; switching
         # accounts while a slow read finishes cannot publish the previous user.
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('recent'))
+        stats.viewTabs.widget('recent').click()
         stats.recentLimitCombo.setCurrentIndex(stats.recentLimitCombo.findData(100))
         gate = asyncio.Future()
         requested = []

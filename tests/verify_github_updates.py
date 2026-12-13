@@ -8,7 +8,7 @@ import tempfile
 from unittest.mock import Mock
 import requests
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-github-test-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 from app.common.util import Github

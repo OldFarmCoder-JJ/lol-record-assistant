@@ -63,8 +63,9 @@ async def verify():
             await asyncio.sleep(.001)
             ranking = window.tierInterface.tierList
             assert len(ranking.items) == (170 if mode == 'aram_mayhem' else 55), (len(ranking.items), window.rankStatus.text())
-            assert ranking.scrollLayout.count() == len(ranking.items)
-            assert all(item.parent() is ranking.scrollWidget for item in ranking.items)
+            view = ranking.scrollArea
+            assert view.model().rowCount() == len(ranking.items)
+            assert view.indexWidget(view.model().index(0)) is not None
             timings.append(dict(cycle=cycle, mode=mode, ms=round((time.perf_counter()-start)*1000,2)))
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         counts.append(len(window.findChildren(ListItem)))

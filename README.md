@@ -12,19 +12,23 @@
 
 ## 下载与使用
 
-国内用户可以在 [Gitee 发行版](https://gitee.com/jiagyuanxun/lol-record-assistant/releases) 下载 `Seraphine.zip`。从 v1.7.1 起，助手优先通过 Gitee 检查和下载更新，连接失败时会尝试 GitHub。已安装 v1.7.0 或更早修改版的用户可手动从 Gitee 下载一次，或照常从 GitHub 升级。
+1. 下载 **[Seraphine.zip](https://github.com/OldFarmCoder-JJ/lol-record-assistant/releases/latest/download/Seraphine.zip)**，解压整个文件夹，保留其中的 `_internal`。Windows 完整包无需安装 Python。
+2. 运行 **`Seraphine.exe`**，在「对局大厅」启动英雄联盟，或者直接登录已打开的客户端。找不到客户端时，点击右上角「游戏目录」检查路径。
+3. 连接成功后，输入召唤师名称查战绩，或进入「战术中心」查看英雄排行、出装攻略和「我的战绩」。
 
-1. 下载 **[Seraphine.zip](https://github.com/OldFarmCoder-JJ/lol-record-assistant/releases/latest/download/Seraphine.zip)**，完整解压到一个文件夹。
-2. 打开英雄联盟客户端，再运行文件夹中的 **`Seraphine.exe`**。
-3. 打开「英雄排行与攻略」，选择峡谷或海克斯大乱斗；点击「战绩统计」查看本人的近期记录。
+首次加载游戏资源需要联网。个人配置、收藏和缓存保存在 `%APPDATA%\Seraphine`。
 
-保留解压后的 `_internal` 目录，程序需要其中的文件。Windows 完整包无需安装 Python。首次使用需要联网加载游戏资源，后续会复用本地缓存。
+## 对局大厅
+
+v1.7.9 修复了启动时导航栏、按钮和筛选框闪现的问题。静默启动时直接进入系统托盘，双击图标可以打开大厅。新增的大厅和页面切换动效会跟随 Windows 动画设置。
+
+<img src="docs/images/lobby.png" alt="新版对局大厅，右上角可展开游戏目录，登录前可以先输入召唤师名" width="940">
 
 ## 看图了解功能
 
 ### BP大师：后选时参考双方阵容
 
-峡谷选人时打开「英雄排行与攻略」，BP大师会随双方锁定刷新。每个候选显示头像、分路胜率和推荐理由。最多列出 12 个候选，在面板内滚动即可查看。客户端未分配位置时使用手选分路。
+峡谷选人时打开「战术中心」，BP大师会随双方锁定刷新。每个候选显示头像、分路胜率和推荐理由。最多列出 12 个候选，在面板内滚动即可查看。客户端未分配位置时使用手选分路。
 
 **打野位**使用 DraftGap 原版中风险公式估算已锁阵容，组合数据来自官方近 30 天数据集。国服、韩服两列分别用腾讯 101、OP.GG 同版本同段位的分路胜率替换基础强度，默认按两列估算的等权均值排序，可切换「按原版估算」查看同一候选池的原版顺序。入选英雄须同时出现在两服打野榜，原版近 30 天样本折算每周至少 1000 场。其他位置缺少分路数据时沿用原版基础强度，面板提示缺失数量。未知分路按各英雄出场数推测，敌方打野可手动指定。
 
@@ -36,7 +40,7 @@
 
 ### BP 推荐复盘
 
-在「英雄排行与攻略 → 战绩统计 → BP 推荐复盘」查看本机当前账号的记录。助手保留选人窗口显示过的最后一份候选顺序，并按对局 ID 与个人战绩匹配，列出锁定英雄、最终出场英雄、命中名次和胜负。点一行可以回看当时的候选；赛后结果延迟时可以「补查待结算对局」。
+在「战术中心 → 我的战绩 → BP 推荐复盘」查看本机当前账号的记录。助手保留选人窗口显示过的最后一份候选顺序，并按对局 ID 与个人战绩匹配，列出锁定英雄、最终出场英雄、命中名次和胜负。点一行可以回看当时的候选；赛后结果延迟时可以「补查待结算对局」。
 
 统计分别展示推荐内、其中前三和榜外的胜负与有效样本数。命中表示最终出场英雄在当时的名单中。也可以逐局标记「参考了 / 未参考」，单独比较本人确认过的两组。重开、未匹配和缺少候选的对局不计胜率。从本版本启用后积累，本地记录存于 `%APPDATA%/Seraphine/bp-review`，按账号隔离。
 
@@ -94,7 +98,7 @@
 
 **怎么更新、怎么发给朋友？**
 
-分享 [最新版下载页面](https://github.com/OldFarmCoder-JJ/lol-record-assistant/releases/latest) 即可。从 1.5.0 起，在「设置 → 更新」点击「立即检查」，发现新版后点击「更新并重启」即可安装；也可以开启启动时自动检查更新；原版 Seraphine 用户首次迁移需手动下载本修改版。个人配置、收藏与缓存保存在 `%APPDATA%\Seraphine`，更新时保留。
+分享 [GitHub 最新版](https://github.com/OldFarmCoder-JJ/lol-record-assistant/releases/latest)。程序内可在「设置 → 更新」点击「立即检查」。助手优先检查 [Gitee 发行版](https://gitee.com/jiagyuanxun/lol-record-assistant/releases)，连接失败时尝试 GitHub。两站版本可能不同，如未提示更新，请从 GitHub 下载完整包，退出旧版后解压到新目录。原版 Seraphine 用户首次迁移也请手动下载。
 
 **下载页面里该选哪个文件？**
 
@@ -128,37 +132,20 @@ python -m venv .venv
 
 环境安装完成后，也可双击根目录的「启动源码版.cmd」。日常源码修改重启即可，无需重新打包。
 
-<details>
-<summary>开发验证与发布</summary>
+## 开发与验证
 
-功能检查脚本位于仓库根目录，例如：
+- [回归测试](tests/) 覆盖启动、选人跟随、排行、复盘和更新。请在仓库根目录执行。
+- [排行性能检查](tools/benchmark_rankings.py) 使用模拟数据测量页面切换和控件数量。
+- [打包与更新说明](docs/发布与更新.md) 介绍完整包、校验文件和版本回退。
 
 ```powershell
-.\.venv\Scripts\python.exe verify_compact_ranking.py
-.\.venv\Scripts\python.exe verify_opponent_ranking.py
-.\.venv\Scripts\python.exe verify_personal_history.py
-.\.venv\Scripts\python.exe verify_ranking_refresh.py
-.\.venv\Scripts\python.exe verify_recent_ranked.py
-.\.venv\Scripts\python.exe verify_champion_preferences.py
-.\.venv\Scripts\python.exe verify_hero_pool_ui.py
-.\.venv\Scripts\python.exe verify_draft_follow.py
-.\.venv\Scripts\python.exe verify_auto_follow_ui.py
-.\.venv\Scripts\python.exe verify_ranking_cache.py
-.\.venv\Scripts\python.exe verify_ranking_cache_ui.py
-.\.venv\Scripts\python.exe verify_desktop_redesign.py
-.\.venv\Scripts\python.exe verify_github_updates.py
-.\.venv\Scripts\python.exe verify_release_update.py
-.\.venv\Scripts\python.exe verify_match_review.py
-.\.venv\Scripts\python.exe verify_counter_navigation.py
+.\.venv\Scripts\python.exe tests\verify_startup.py
+.\.venv\Scripts\python.exe tests\verify_startup.py --silent
+.\.venv\Scripts\python.exe tests\verify_desktop_redesign.py
+.\.venv\Scripts\python.exe tests\verify_release_update.py
 ```
 
-`tools/benchmark_rankings.py` 使用固定模拟数据测量排行切换、返回耗时与控件数量，不操作游戏。已验证真实客户端的只读排行与战绩；选人状态转换主要使用模拟事件验证，尚未完成真实对局验收。
-
-正式打包使用 `tools/build_release.py`，生成 Windows 完整包、文件清单与 SHA-256。GitHub Actions 仅保留手动源码检查，日常推送不会自动打包。
-
-旧的 ARAM Home 增益服务为可选项，通过 `SERAPHINE_ARAM_APP_SECRET` 环境变量配置；源码不内置密钥。未配置不影响腾讯排行与海克斯攻略。
-
-</details>
+旧版 ARAM Home 增益服务可通过 `SERAPHINE_ARAM_APP_SECRET` 环境变量配置。未配置不影响腾讯排行与海克斯攻略。
 
 ## 来源与许可
 

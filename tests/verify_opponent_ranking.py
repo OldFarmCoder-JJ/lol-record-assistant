@@ -6,9 +6,9 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-opponent-test-')
-sys.path.insert(0, str(ROOT / 'Seraphine'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 os.chdir(ROOT / 'Seraphine')
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
@@ -20,6 +20,7 @@ from app.common.signals import signalBus
 from app.lol.connector import connector
 from app.lol.opgg import opgg
 from app.view.opgg_window import OpggWindow
+from tools.ranking_ui_checks import row_editor
 
 
 class Manager:
@@ -84,11 +85,11 @@ async def verify():
     assert not any(item.opponent for item in ranking.items), 'Hover must not be treated as locked'
     window.onChampSelect(dict(eventType='Update', data=draft()))
     assert ranking.items[0].championId == 11 and ranking.items[0].opponent
-    assert ranking.items[0].numberLabel.text() == '49', 'Keep true source rank'
-    assert ranking.items[0].opponentLabel.isVisible()
-    assert ranking.items[0].countersLayout.itemAt(0).widget().toolTip().startswith('祖安怒兽')
+    assert row_editor(ranking, 0).numberLabel.text() == '49', 'Keep true source rank'
+    assert row_editor(ranking, 0).opponentLabel.isVisible()
+    assert row_editor(ranking, 0).countersLayout.itemAt(0).widget().toolTip().startswith('祖安怒兽')
     assert not ranking.titleBar.countersLabel.isHidden()
-    assert len(ranking.items) == 51 and ranking.scrollArea.viewport().height() >= 4 * ranking.items[0].height()
+    assert len(ranking.items) == 51 and ranking.scrollArea.viewport().height() >= 4 * row_editor(ranking, 0).height()
     assert not hasattr(window, 'bpBoard') and not hasattr(window, 'bpBar')
     own = draft()
     own['myTeam'][0]['championId'] = 19
@@ -98,8 +99,8 @@ async def verify():
     own['actions'][0][-1]['completed'] = True
     window.onChampSelect(own)
     assert [x.championId for x in ranking.items[:2]] == [19,11]
-    assert ranking.items[0].ownLabel.isVisible() and ranking.items[1].opponentLabel.isVisible()
-    assert ranking.items[0].numberLabel.text() == '51'
+    assert row_editor(ranking, 0).ownLabel.isVisible() and row_editor(ranking, 1).opponentLabel.isVisible()
+    assert row_editor(ranking, 0).numberLabel.text() == '51'
     assigned = draft()
     assigned['myTeam'][0]['assignedPosition'] = 'top'
     window.onChampSelect(assigned)
@@ -130,7 +131,8 @@ async def verify():
     for theme, name in ((Theme.LIGHT, 'opponent-ranking-light.png'), (Theme.DARK, 'opponent-ranking-dark.png')):
         setTheme(theme, save=False)
         await asyncio.sleep(.2)
-        for item in ranking.items[:3]:
+        for i in range(3):
+            item = row_editor(ranking, i)
             assert item.nameLabel.width() >= item.nameLabel.fontMetrics().horizontalAdvance(item.name)
             assert item.countersLabel.geometry().right() < item.width()
             assert item.nameLabel.geometry().right() < item.tierLabel.geometry().left()
@@ -143,7 +145,7 @@ async def verify():
     assert [item.championId for item in ranking.items] == [19, 64, 11]
     assert all(item.availableRank > 0 and not item.opponent for item in ranking.items)
     assert ranking.titleBar.countersLabel.isHidden()
-    assert all(item.countersLabel.isHidden() for item in ranking.items)
+    assert all(row_editor(ranking, i).countersLabel.isHidden() for i in range(len(ranking.items)))
     await load()
     for phase in ('GameStart', 'InProgress', 'Reconnect', 'EndOfGame', 'Lobby', 'None'):
         window.onChampSelect(draft())

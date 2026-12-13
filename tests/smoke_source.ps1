@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$taskRoot = $PSScriptRoot
+$taskRoot = Split-Path -Parent $PSScriptRoot
 $taskProfile = Join-Path $env:TEMP ('Seraphine-source-smoke-' + (Get-Date -Format 'yyyyMMddHHmmss'))
 $taskData = Join-Path $taskProfile 'Seraphine'
 New-Item -ItemType Directory -Path $taskData -Force | Out-Null
@@ -9,7 +9,7 @@ $taskSettings = if (Test-Path -LiteralPath $taskExisting) {
     Get-Content -LiteralPath $taskExisting -Raw | ConvertFrom-Json
 } else { [pscustomobject]@{} }
 if (-not $taskSettings.General) { $taskSettings | Add-Member -NotePropertyName General -NotePropertyValue ([pscustomobject]@{}) -Force }
-foreach ($taskSetting in @('EnableCheckUpdate', 'EnableCloseToTray')) {
+foreach ($taskSetting in @('EnableCheckUpdate', 'EnableCloseToTray', 'EnableStartLolWithApp')) {
     $taskSettings.General | Add-Member -NotePropertyName $taskSetting -NotePropertyValue $false -Force
 }
 $taskSettings.General | Add-Member -NotePropertyName EnableSilent -NotePropertyValue $true -Force
@@ -23,7 +23,7 @@ $taskProc = $null
 try {
     $env:APPDATA = $taskProfile
     $taskMain = Join-Path $taskRoot 'Seraphine/main.py'
-    $taskProc = Start-Process -FilePath (Join-Path $taskRoot 'packaging-env/Scripts/pythonw.exe') -ArgumentList ('"' + $taskMain + '"') -WorkingDirectory (Join-Path $taskRoot 'Seraphine') -PassThru -WindowStyle Hidden
+    $taskProc = Start-Process -FilePath (Join-Path $taskRoot '.venv/Scripts/pythonw.exe') -ArgumentList ('"' + $taskMain + '"') -WorkingDirectory (Join-Path $taskRoot 'Seraphine') -PassThru -WindowStyle Hidden
     $taskReady = $false
     for ($taskAttempt = 0; $taskAttempt -lt 12; $taskAttempt++) {
         Start-Sleep -Seconds 2

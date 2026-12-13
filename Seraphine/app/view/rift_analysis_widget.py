@@ -40,10 +40,10 @@ def tier_pixmap(tier):
 
 def _palette():
     if isDarkTheme():
-        return dict(surface='#292929', text='#f3f3f3', muted='#c0c0c0', border='#454545',
-                    row='#2d343c', alternate='#293039', hover='#354554', selected='#234f70', header='#303030')
-    return dict(surface='#faf9f7', text='#202020', muted='#505a66', border='#d8dce1',
-                row='#eaf4fc', alternate='#f5f9fc', hover='#dceefd', selected='#c9e5fb', header='#f4f3f1')
+        return dict(surface='#252d33', text='#e2eff3', muted='#b4c8d0', border='#39474f',
+                    row='#2d343c', alternate='#293039', hover='#354554', selected='#234f70', header='#2a363d')
+    return dict(surface='#fafcfd', text='#183548', muted='#526977', border='#dce5e8',
+                row='#eaf4fc', alternate='#f5f9fc', hover='#dceefd', selected='#c9e5fb', header='#eff5f6')
 
 
 def _date_text(value):
@@ -142,8 +142,8 @@ class RiftAnalysisWidget(QWidget):
         self.strict = CheckBox('三服都克制')
         for checkbox in (self.strongOnly, self.strict):
             # Preserve Fluent indicator sizing and text geometry.
-            setCustomStyleSheet(checkbox, "CheckBox { font: 14px 'Microsoft YaHei'; color: #202020; }",
-                                "CheckBox { font: 14px 'Microsoft YaHei'; color: #f3f3f3; }")
+            setCustomStyleSheet(checkbox, "CheckBox { font: 14px 'Microsoft YaHei'; color: #183548; }",
+                                "CheckBox { font: 14px 'Microsoft YaHei'; color: #e2eff3; }")
         rules.addWidget(self.fraction)
         rules.addWidget(self.strongOnly)
         rules.addWidget(self.strict)
@@ -231,7 +231,10 @@ class RiftAnalysisWidget(QWidget):
         for index, row in enumerate(data['data']):
             row_tier = max((stat['tier'] for stat in row['evidence'].values()), default=4)
             name = QTableWidgetItem(row['name'])
-            name.setIcon(QIcon(row['icon']))
+            portrait = QPixmap(row['icon'])
+            if portrait.isNull():
+                portrait = QPixmap('app/resource/images/champion-0.png')
+            name.setIcon(QIcon(portrait))
             name.setData(Qt.UserRole, row['championId'])
             name.setData(Qt.UserRole+1, row_tier)
             name.setToolTip('三服均符合强势条件' if row['commonStrong'] and common else '双击查看攻略')

@@ -199,85 +199,34 @@ def getLoLPathByRegistry() -> str:
     return ""
 
 
-def getTasklistPath():
-    for path in ['tasklist',
-                 'C:/Windows/System32/tasklist.exe']:
-        try:
-            cmd = f'{path} /FI "imagename eq LeagueClientUx.exe" /NH'
-            _ = subprocess.check_output(cmd, shell=True)
-            return path
-        except:
-            pass
-
-    return None
-
-
-def getLolClientPidSlowly():
-    for process in psutil.process_iter():
-        if process.name() in ['LeagueClientUx.exe', 'LeagueClientUx']:
-            return process.pid
-
-    return -1
-
-
-def getLolClientPid(path):
-    processes = subprocess.check_output(
-        f'{path} /FI "imagename eq LeagueClientUx.exe" /NH', shell=True)
-
-    if b'LeagueClientUx.exe' in processes:
-        arr = processes.split()
-        try:
-            pos = arr.index(b"LeagueClientUx.exe")
-            return int(arr[pos + 1])
-        except ValueError:
-            raise ValueError(f"Subprocess return exception: {processes}")
-    else:
-        return 0
-
-
-def getLolClientPids(path):
+def lolProcesses():
+    """Read both client and game state in one pass without starting a console."""
+    clients = []
+    playing = False
     try:
-        processes = subprocess.check_output(
-            f'{path} /FI "imagename eq LeagueClientUx.exe" /NH',
-            shell=True,
-            stderr=subprocess.STDOUT
-        )
-    except subprocess.CalledProcessError as e:
-        logger.error(
-            'an error occurred when calling tasklist command, '
-            f'original output: {e.output.decode()}'
-        )
-        raise e
-
-    pids = []
-
-    if not b'LeagueClientUx.exe' in processes:
-        return pids
-
-    arr = processes.split()
-
-    for i, s in enumerate(arr):
-        if s == b'LeagueClientUx.exe':
-            pids.append(int(arr[i + 1]))
-
-    return pids
+        for proc in psutil.process_iter(['name']):
+            name = (proc.info['name'] or '').casefold()
+            if name in ('leagueclientux.exe', 'leagueclientux'):
+                clients.append(proc.pid)
+            elif name == 'league of legends.exe':
+                playing = True
+    except psutil.Error as error:
+        raise OSError(str(error)) from error
+    return clients, playing
 
 
-def getLolClientPidsSlowly():
-    pids = []
-
-    for process in psutil.process_iter():
-        if process.name() in ['LeagueClientUx.exe', 'LeagueClientUx']:
-            pids.append(process.pid)
-
-    return pids
-
-
-def isLolGameProcessExist(path):
-    processes = subprocess.check_output(
-        f'{path} /FI "imagename eq League of Legends.exe" /NH', shell=True)
-
-    return b'League of Legends.exe' in processes
+def launchLolClient(folder):
+    if not folder:
+        return False
+    for name in ('client.exe', 'LeagueClient.exe'):
+        path = Path(folder) / name
+        if path.is_file():
+            try:
+                os.startfile(str(path.resolve()))
+                return True
+            except OSError as error:
+                logger.warning(f'Could not launch {name}: {error}', TAG)
+    return False
 
 
 def getPortTokenServerByPidViaPsutil(pid):
@@ -308,8 +257,8 @@ def getPortTokenServerByPidViaPsutil(pid):
 
 def getPortTokenServerByPidViaWmic():
     # Requires administrator privileges
-    command = "wmic process WHERE name='LeagueClientUx.exe' GET commandline"
-    output = subprocess.check_output(command, shell=True).decode("gbk")
+    command = ['wmic', 'process', 'WHERE', "name='LeagueClientUx.exe'", 'GET', 'commandline']
+    output = subprocess.check_output(command, creationflags=subprocess.CREATE_NO_WINDOW).decode("gbk")
 
     port = re.findall(r'--app-port=(.+?)"', output)[0]
     token = re.findall(r'--remoting-auth-token=(.+?)"', output)[0]

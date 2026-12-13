@@ -1,10 +1,9 @@
 """Compact rankings with reusable rows and portrait-safe preference controls."""
 from collections import OrderedDict
-import asyncio
-import time
+from dataclasses import dataclass
 from PyQt5.QtWidgets import (QHBoxLayout, QWidget, QFrame, QVBoxLayout,
-                             QSizePolicy, QLabel, QToolButton, QMenu)
-from PyQt5.QtCore import Qt, pyqtSignal, QRectF
+                             QSizePolicy, QLabel, QToolButton, QMenu, QListView, QStyledItemDelegate)
+from PyQt5.QtCore import Qt, pyqtSignal, QRectF, QAbstractListModel, QModelIndex, QSize
 from PyQt5.QtGui import QPainter, QColor, QPen
 
 from app.components.animation_frame import ColorAnimationFrame
@@ -12,7 +11,7 @@ from app.components.transparent_button import TransparentButton
 from app.components.champion_icon_widget import RoundIcon, RoundedLabel
 from app.common.signals import signalBus
 from app.common.style_sheet import StyleSheet
-from app.common.qfluentwidgets import BodyLabel, SmoothScrollArea
+from app.common.qfluentwidgets import SmoothScrollDelegate, setCustomStyleSheet
 from app.view.rift_analysis_widget import RiftAnalysisWidget, tier_pixmap
 from app.lol.hextech_live import champion_order
 from app.lol.champion_preferences import ChampionPreferences, preference_text
@@ -37,7 +36,7 @@ class TierInterface(QFrame):
         self.vBoxLayout.addWidget(self.tierList)
         self.vBoxLayout.addWidget(self.analysis)
 
-    def showAnalysis(self, data=None, context=None, staged=None):
+    def showAnalysis(self, data=None, context=None):
         if data is None:
             self.analysis.data = None
         national = data is not None and data['region'] == 'cn'
@@ -46,7 +45,7 @@ class TierInterface(QFrame):
         self.tierList.titleBar.winRateLabel.setText('对位胜率' if national and data['enemyId'] else self.tierList.titleBar.tr('Win Rate'))
         if national:
             ids = {row['championId'] for row in data['data']}
-            self.tierList.updateList([row for row in data['legacyRows'] if row['championId'] in ids], context=context, staged=staged)
+            self.tierList.updateList([row for row in data['legacyRows'] if row['championId'] in ids], context=context)
             self.analysis.data = data
             self.tierList.setToolTip('腾讯 101 国服数据；梯队、胜率、登场率、禁用率和劣势对抗来自国服。'
                                     + ('胜率列为当前对手的我方对位胜率。' if data['enemyId'] else ''))
@@ -63,6 +62,143 @@ class TierInterface(QFrame):
             self.tierList.updateList([])
 
 
+@dataclass(eq=False)
+class RankingRow:
+    info: dict
+    availableRank: int = 0
+    ownPick: bool = False
+    opponent: bool = False
+    availabilityText: str = ''
+    number: int = 0
+
+    @property
+    def championId(self):
+        return self.info['championId']
+
+
+ROW_HEIGHT = 45  # 42 px card plus 3 px between cards
+
+
+class RankingModel(QAbstractListModel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.rows = []
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index, role):
+        if not index.isValid():
+            return None
+        if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
+            return self.rows[index.row()].info['name']
+        if role == Qt.SizeHintRole:
+            return QSize(589, ROW_HEIGHT)
+        return None
+
+    def replace(self, rows):
+        if self.rows != rows:
+            self.beginResetModel()
+            self.rows = list(rows)
+            self.endResetModel()
+
+
+class RankingDelegate(QStyledItemDelegate):
+    """Use real, keyboard-accessible controls only for rows in the viewport."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.recentEditors = OrderedDict()
+
+    def createEditor(self, parent, option, index):
+        row = index.model().rows[index.row()]
+        key = (bool(row.info.get('mayhem')), row.championId)
+        editor = self.recentEditors.pop(key, None)
+        if editor is not None and editor.info == row.info:
+            return editor
+        if editor is not None:
+            editor.deleteLater()
+        editor = ListItem(row.number, row.info, parent)
+        editor.favoriteRequested.connect(self.parent().ranking.toggleFavorite)
+        return editor
+
+    def destroyEditor(self, editor, index):
+        # Keep two recent viewports for quick scrolling back and switching modes.
+        editor.hide()
+        key = (bool(editor.info.get('mayhem')), editor.championId)
+        older = self.recentEditors.pop(key, None)
+        if older is not None and older is not editor:
+            older.deleteLater()
+        self.recentEditors[key] = editor
+        capacity = 2 * (self.parent().viewport().height() // ROW_HEIGHT + 2)
+        while len(self.recentEditors) > capacity:
+            self.recentEditors.popitem(last=False)[1].deleteLater()
+
+    def setEditorData(self, editor, index):
+        row = index.model().rows[index.row()]
+        editor.applyRow(row, self.parent().ranking)
+
+    def updateEditorGeometry(self, editor, option, index):
+        editor.move(option.rect.topLeft())
+
+    def setModelData(self, editor, model, index):
+        pass  # Favorite and guide controls dispatch their own actions.
+
+    def paint(self, painter, option, index):
+        pass  # Visible indices are painted by their interactive editors.
+
+
+class RankingView(QListView):
+    def __init__(self, ranking):
+        super().__init__(ranking)
+        self.ranking = ranking
+        self._openRows = set()
+        model = RankingModel(self)
+        self.setModel(model)
+        model.modelAboutToBeReset.connect(lambda: self._openRows.clear())
+        self.setItemDelegate(RankingDelegate(self))
+        self.setEditTriggers(QListView.NoEditTriggers)
+        self.setUniformItemSizes(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QListView.ScrollPerPixel)
+        self.delegate = SmoothScrollDelegate(self)
+        self.setViewportMargins(6, 6, 17, 6)
+
+    def syncRows(self):
+        model = self.model()
+        if not model or not self.isVisible():
+            return
+        top = self.verticalOffset()
+        first = max(0, top // ROW_HEIGHT)
+        end = min(model.rowCount(), (top + self.viewport().height() + ROW_HEIGHT - 1) // ROW_HEIGHT)
+        visible = set(range(first, end))
+        previous, self._openRows = self._openRows, visible
+        for row in previous - visible:
+            self.closePersistentEditor(model.index(row))
+        for row in sorted(visible - previous):
+            self.openPersistentEditor(model.index(row))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.syncRows()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.syncRows()
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx, dy)
+        self.syncRows()
+
+    def refreshRows(self):
+        self.syncRows()
+        for row in self._openRows:
+            index = self.model().index(row)
+            editor = self.indexWidget(index)
+            if editor is not None:
+                self.itemDelegate().setEditorData(editor, index)
+
+
 class TierListWidget(QFrame):
     favoriteChanged = pyqtSignal(int, bool)
     def __init__(self, parent=None):
@@ -72,24 +208,15 @@ class TierListWidget(QFrame):
 
         self.titleBar = ListTitleBar()
 
-        self.scrollArea = SmoothScrollArea()
-        self.scrollWidget = QFrame()
-        # This is a single-column list. A wrapping layout repeatedly measures
-        # every child during show/hide/reparent and adds no useful behavior.
-        self.scrollLayout = QVBoxLayout(self.scrollWidget)
-
-        self.allChampionShowing = True
-
-        self.items: list[ListItem] = []
+        self.scrollArea = RankingView(self)
+        self.items = []
         self.available = {}
         self.ownPick = 0
         self.opponents = frozenset()
         self.sortKey = 'rank'
         self._rowsData = None
         self._rowContext = None
-        self._rowPool = OrderedDict()
-        self.maxCachedRows = 360
-        self._layoutOrder = ()
+        self._filter = None
         self.preferences = ChampionPreferences(LOCAL_PATH + '/cache/champion-preferences')
         self.draftAvailability = DraftAvailability()
 
@@ -98,107 +225,31 @@ class TierListWidget(QFrame):
 
     def __initWidget(self):
         self.scrollArea.setObjectName("scrollArea")
-        self.scrollWidget.setObjectName("scrollWidget")
+        self.scrollArea.viewport().setObjectName("scrollWidget")
 
         self.titleBar.sortRequested.connect(self.sortBy)
 
     def __initLayout(self):
-        self.scrollLayout.setContentsMargins(0, 0, 0, 0)
-        self.scrollLayout.setAlignment(Qt.AlignTop)
-        self.scrollLayout.setSpacing(3)
-        self.scrollArea.setWidget(self.scrollWidget)
-        self.scrollArea.setWidgetResizable(True)
-        self.scrollArea.setViewportMargins(6, 6, 17, 6)
-
         self.vBoxLayout.setSpacing(0)
         self.vBoxLayout.setContentsMargins(0, 0, 0, 0)
         self.vBoxLayout.setAlignment(Qt.AlignTop)
         self.vBoxLayout.addWidget(self.titleBar)
         self.vBoxLayout.addWidget(self.scrollArea)
 
-    async def prepareRows(self, data, is_current):
-        """Build a cold view in short GUI-thread slices; never block input for the full list."""
-        self.validateRows(data)
-        staged = {}
-        started = time.perf_counter()
-        try:
-            for info in data:
-                if not is_current():
-                    self.discardRows(staged)
-                    return None
-                key = (bool(info.get('mayhem')), info['championId'])
-                item = self._rowPool.get(key)
-                if item is None or item.info != info:
-                    item = ListItem(0, info, self.scrollWidget)
-                    item.setParent(self.scrollWidget)
-                    item.hide()
-                    staged[key] = item
-                if time.perf_counter() - started >= .012:
-                    await asyncio.sleep(.001)
-                    started = time.perf_counter()
-            if not is_current():
-                self.discardRows(staged)
-                return None
-            return staged
-        except BaseException:
-            self.discardRows(staged)
-            raise
-
-    @staticmethod
-    def discardRows(staged):
-        for item in staged.values():
-            item.hide()
-            item.deleteLater()
-
-    def updateList(self, data: list, context=None, staged=None):
+    def updateList(self, data: list, context=None):
         self.validateRows(data)
         if data == self._rowsData and context == self._rowContext:
             return
-        # Reuse the previous mode's rows. Source/lane changes replace only rows
-        # whose actual contents changed; the pool has a fixed upper bound.
-        prepared = []
-        for info in data:
-            key = (bool(info.get('mayhem')), info['championId'])
-            item = self._rowPool.get(key)
-            if item is None or item.info != info:
-                replacement = staged.pop(key) if staged and key in staged else ListItem(0, info, self.scrollWidget)
-                replacement.favoriteRequested.connect(self.toggleFavorite)
-                if item is not None:
-                    self.scrollLayout.removeWidget(item)
-                    item.hide()
-                    item.deleteLater()
-                item = replacement
-                self._rowPool[key] = item
-            self._rowPool.move_to_end(key)
-            prepared.append(item)
-        self.setUpdatesEnabled(False)
-        self.scrollLayout.setEnabled(False)
-        try:
-            while self.scrollLayout.count():
-                self.scrollLayout.takeAt(0).widget().hide()
-            self._layoutOrder = ()
-            self.items = prepared
-            self._rowsData = data
-            self._rowContext = context
-            self.allChampionShowing = True
-            active = set(prepared)
-            for key, item in list(self._rowPool.items()):
-                if len(self._rowPool) <= self.maxCachedRows:
-                    break
-                if item not in active:
-                    del self._rowPool[key]
-                    item.deleteLater()
-            self._configureColumns(data)
-            self.sortKey = 'rank'
-            self.titleBar.resetSelected()
-            self.setAvailable(self.available, force=True)
-            self.refreshPreferences()
-            self.refreshDraftAvailability()
-            self.scrollArea.delegate.vScrollBar.resetValue(0)
-            self.scrollArea.verticalScrollBar().setValue(0)
-        finally:
-            self.scrollLayout.setEnabled(True)
-            self.setUpdatesEnabled(True)
+        self.items = [RankingRow(info) for info in data]
+        self._rowsData = data
+        self._rowContext = context
+        self._filter = None
+        self._configureColumns(data)
+        self.sortKey = 'rank'
+        self.titleBar.resetSelected()
+        self.setAvailable(self.available, force=True)
+        self.scrollArea.delegate.vScrollBar.resetValue(0)
+        self.scrollArea.scrollToTop()
 
     @staticmethod
     def validateRows(data):
@@ -249,30 +300,23 @@ class TierListWidget(QFrame):
         try:
             favorite = self.preferences.toggle(hero)
         except OSError:
-            for item in self.items:
-                if item.championId == hero:
-                    item.favoriteButton.setToolTip('收藏保存失败，请稍后重试。')
+            for row, entry in enumerate(self.scrollArea.model().rows):
+                if entry.championId == hero:
+                    editor = self.scrollArea.indexWidget(self.scrollArea.model().index(row))
+                    if editor:
+                        editor.favoriteButton.setToolTip('收藏保存失败，请稍后重试。')
+                    break
             return
         self.refreshPreferences()
         self.favoriteChanged.emit(hero, favorite)
 
     def refreshPreferences(self):
-        # Hidden pooled rows refresh when they are displayed again, so account
-        # changes never leak markers and do not repaint every cached mode.
-        for item in self.items:
-            item.setPreferences(self.preferences)
+        self.scrollArea.refreshRows()
 
     def setDraftAvailability(self, availability):
         if availability != self.draftAvailability:
             self.draftAvailability = availability
-            self.refreshDraftAvailability()
-
-    def refreshDraftAvailability(self):
-        for item in self.items:
-            # Mayhem choices have their own bench/current-hero semantics.
-            state = DraftAvailability() if item.info.get('mayhem') else self.draftAvailability
-            for icon in item.counterIcons:
-                icon.setDraftStatus(state.status(icon.hero))
+            self.scrollArea.refreshRows()
 
     def setAvailable(self, choices, force=False):
         if self.available == choices and not force:
@@ -296,11 +340,6 @@ class TierListWidget(QFrame):
             if 0 < item.availableRank <= 3:
                 suffix += ' · TOP ' + str(item.availableRank)
             item.availabilityText = suffix
-            item.refreshDetail()
-            item.nameLabel.setToolTip(item.name + (' · ' + suffix if suffix else '') + (' · 对面已锁定' if item.opponent else ''))
-            item.ownLabel.setVisible(item.ownPick)
-            item.opponentLabel.setVisible(item.opponent)
-            item.update()
         self.__update()
         if active:
             self.titleBar.selectSort('winRate')
@@ -327,18 +366,20 @@ class TierListWidget(QFrame):
             self.scrollArea.verticalScrollBar().setValue(0)
 
     def __update(self):
-        order = tuple(self.items)
-        if order != self._layoutOrder:
-            self.scrollLayout.setEnabled(False)
-            while self.scrollLayout.count():
-                self.scrollLayout.takeAt(0)
-            for item in self.items:
-                self.scrollLayout.addWidget(item)
-                item.show()
-            self._layoutOrder = order
-            self.scrollLayout.setEnabled(True)
-        for i, x in enumerate(self.items, start=1):
-            x.setCounter(i if x.info.get('mayhem') else x.info.get('rank', i))
+        for i, row in enumerate(self.items, start=1):
+            row.number = i if row.info.get('mayhem') else row.info.get('rank', i)
+        self._showFilteredRows()
+
+    def _showFilteredRows(self):
+        rows = self.items
+        if self._filter is not None:
+            field, value = self._filter
+            if field == 'championId':
+                rows = [row for row in rows if row.championId in value]
+            else:
+                rows = [row for row in rows if value in row.info['name']]
+        self.scrollArea.model().replace(rows)
+        self.scrollArea.refreshRows()
 
     def sortBy(self, key: str):
         if not self.items or not any(item.info.get(key) is not None for item in self.items):
@@ -353,30 +394,13 @@ class TierListWidget(QFrame):
         self.__update()
 
     def filterChampions(self, type: str, x):
-        self.allChampionShowing = False
-
-        '''
-        通过两种方式来筛选英雄：
-        - `type` 为 `championId` 时，通过判断英雄 id 在不在列表 `x` 中筛选
-        - `type` 为 `name` 时，通过判断字符串 `x` 在不在英雄名中筛选
-        '''
-
-        if type == 'championId':
-            for item in self.items:
-                item.setVisible(item.info['championId'] in x)
-
-        else:
-            for item in self.items:
-                item.setVisible(x in item.info['name'])
+        self._filter = (type, set(x) if type == 'championId' else x)
+        self._showFilteredRows()
 
     def showAllChampions(self):
-        if self.allChampionShowing:
-            return
-
-        self.allChampionShowing = True
-
-        for item in self.items:
-            item.setVisible(True)
+        if self._filter is not None:
+            self._filter = None
+            self._showFilteredRows()
 
 
 class ListTitleBar(QFrame):
@@ -401,6 +425,10 @@ class ListTitleBar(QFrame):
         self.countersLabel = QLabel('选谁打他')
         self.countersLabel.setToolTip('点击头像查看该英雄攻略；红色虚线环为已禁用，灰色虚线环为已选或暂不可选。\n'
             '悬停查看已确认状态、收藏和近期战绩；仍可打开不可选英雄的攻略。胜率列为该行英雄整体胜率。')
+
+        compact = "TransparentButton {padding: 6px 0; font-size: 12px;}"
+        for button in (self.rankLabel, self.winRateLabel, self.pickRateLabel, self.banRateLabel):
+            setCustomStyleSheet(button, compact, compact)
 
         self.selected: TransparentButton = self.rankLabel
 
@@ -478,6 +506,8 @@ class PreferenceIcon(RoundIcon):
         path = info.get('icon')
         super().__init__(path if isinstance(path, str) else 'app/resource/images/champion-0.png',
                          diameter, 2, 2, parent=parent)
+        if self.image.isNull():
+            self.setIcon('app/resource/images/champion-0.png')
         self.hero = info['championId']
         self.baseTooltip = base_tooltip
         self.favorite = False
@@ -583,7 +613,7 @@ class PreferenceIcon(RoundIcon):
             self.favoriteRequested.emit(self.hero)
 
 
-class ElidedLabel(BodyLabel):
+class ElidedLabel(QLabel):
     """Keep full text for tooltips/accessibility without widening the columns."""
     def __init__(self, text='', parent=None):
         super().__init__(parent=parent)
@@ -628,7 +658,7 @@ class ListItem(ColorAnimationFrame):
 
         self.hBoxLayout = QHBoxLayout(self)
 
-        self.numberLabel = BodyLabel(str(number))
+        self.numberLabel = QLabel(str(number))
         self.nameLabel = ElidedLabel(info.get("name"))
         self.nameWidget = QWidget(self)
         self.nameLayout = QVBoxLayout(self.nameWidget)
@@ -660,30 +690,23 @@ class ListItem(ColorAnimationFrame):
         self.favoriteButton.setFocusPolicy(Qt.StrongFocus)
         self.favoriteButton.clicked.connect(lambda _: self.favoriteRequested.emit(self.championId))
         if info.get('source') == 'tencent-101':
-            self.tierLabel = BodyLabel({0: '零档', 1: '一档', 2: '二档', 3: '三档', 4: '四档'}.get(info['tier'], '—'))
+            self.tierLabel = QLabel({0: '零档', 1: '一档', 2: '二档', 3: '三档', 4: '四档'}.get(info['tier'], '—'))
             self.tierLabel.setFixedWidth(28)
             self.tierLabel.setAlignment(Qt.AlignCenter)
-            colors = {0: '#c291ff', 1: '#59afff', 2: '#40cbb5', 3: '#daa45f', 4: '#94a0b2'}
-            self.tierLabel.setStyleSheet('font-weight: 700; color: ' + colors.get(info['tier'], '#94a0b2') + ';')
+            self.tierLabel.setObjectName("grade" + str(info['tier']))
         else:
             self.tierLabel = RoundedLabel(tierIcon, borderWidth=0, radius=0)
             if self.tierLabel.pixmap().isNull():
                 self.tierLabel.setPixmap(tier_pixmap(info['tier']))
 
-        if info['winRate'] is not None:
-            self.winRateLabel = BodyLabel(f"{info['winRate']*100:.2f}%")
-        else:
-            self.winRateLabel = BodyLabel("--")
+        def rateLabel(field):
+            rate = info[field]
+            return QLabel('--' if rate is None else f'{rate:.2%}')
 
-        if info['pickRate'] is not None:
-            self.pickRateLabel = BodyLabel(f"{info['pickRate']*100:.2f}%")
-        else:
-            self.pickRateLabel = BodyLabel("--")
-
-        if info['banRate'] is not None:
-            self.banRateLabel = BodyLabel(f"{info['banRate']*100:.2f}%")
-        else:
-            self.banRateLabel = BodyLabel("--")
+        self.winRateLabel = rateLabel('winRate')
+        self.winRateLabel.setObjectName("rankingWinRate")
+        self.pickRateLabel = rateLabel('pickRate')
+        self.banRateLabel = rateLabel('banRate')
 
         self.countersLabel = QWidget()
         self.countersLayout = QHBoxLayout(self.countersLabel)
@@ -700,7 +723,7 @@ class ListItem(ColorAnimationFrame):
                 self.counterIcons.append(icon)
                 self.countersLayout.addWidget(icon)
         else:
-            icon = BodyLabel("--")
+            icon = QLabel("--")
             self.countersLayout.addWidget(icon)
 
         self.__initWidget()
@@ -750,8 +773,20 @@ class ListItem(ColorAnimationFrame):
         self.hBoxLayout.addWidget(self.banRateLabel, alignment=Qt.AlignCenter)
         self.hBoxLayout.addWidget(self.countersLabel, alignment=Qt.AlignCenter)
 
-    def setCounter(self, x):
-        self.numberLabel.setText(str(x))
+    def applyRow(self, row, ranking):
+        self.numberLabel.setText(str(row.number))
+        self.ownPick, self.opponent = row.ownPick, row.opponent
+        self.ownLabel.setVisible(self.ownPick)
+        self.opponentLabel.setVisible(self.opponent)
+        self.availableRank = row.availableRank
+        self.availabilityText = row.availabilityText
+        self.nameLabel.setToolTip(' · '.join(filter(None, (
+            self.name, self.availabilityText, '对面已锁定' if self.opponent else ''))))
+        self.setPreferences(ranking.preferences)
+        self.refreshDetail()
+        for icon in self.counterIcons:
+            icon.setDraftStatus('' if self.info.get('mayhem') else ranking.draftAvailability.status(icon.hero))
+        self.update()
 
     def setPreferences(self, preferences):
         mayhem = bool(self.info.get('mayhem'))

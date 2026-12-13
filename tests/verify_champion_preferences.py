@@ -6,9 +6,9 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-preferences-test-')
-sys.path.insert(0, str(ROOT / 'Seraphine'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 os.chdir(ROOT / 'Seraphine')
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
@@ -20,6 +20,7 @@ from app.common.qfluentwidgets import setTheme, Theme
 from app.common.signals import signalBus
 from app.lol.champion_preferences import ChampionPreferences
 from app.view.opgg_tier_interface import TierInterface
+from tools.ranking_ui_checks import row_editor, row_editors
 
 
 async def verify():
@@ -87,13 +88,13 @@ async def verify():
     view.show()
     await asyncio.sleep(.08)
     initial_order = [item.championId for item in ranking.items]
-    enemy = ranking.items[0]
+    enemy = row_editor(ranking, 0)
     assert enemy.counterIcons[0].favorite and enemy.counterIcons[0].recent
     assert enemy.counterIcons[1].recent and not enemy.counterIcons[1].favorite
     assert '排位 2 场' in enemy.counterIcons[0].toolTip()
     assert '不代表熟练度' in enemy.counterIcons[0].toolTip()
     assert '1 场结果未知' in enemy.counterIcons[1].toolTip()
-    selected = next(item for item in ranking.items if item.championId == 11)
+    selected = row_editor(ranking, 2)
     assert selected.favoriteButton.text() == '★' and selected.favoriteButton.focusPolicy() == Qt.StrongFocus
     builds = []
     signalBus.toOpggBuildInterface.connect(lambda *args: builds.append(args))
@@ -112,14 +113,14 @@ async def verify():
     assert ranking.items[0].championId == 11 and ranking.items[0].opponent
     ranking.toggleFavorite(19)
     assert ranking.items[0].championId == 11
-    assert ranking.items[0].numberLabel.text() == '3'
+    assert row_editor(ranking, 0).numberLabel.text() == '3'
     for theme, suffix in ((Theme.LIGHT, 'light'), (Theme.DARK, 'dark')):
         setTheme(theme, save=False)
         await asyncio.sleep(.15)
-        assert all(item.width() == 589 for item in ranking.items)
+        assert all(item.width() == 589 for item in row_editors(ranking))
         assert all(item.favoriteButton.parent() is item and
                    item.favoriteButton.geometry().right() < item.championIcon.geometry().left()
-                   for item in ranking.items), 'Favorite controls must not overlap portraits'
+                   for item in row_editors(ranking)), 'Favorite controls must not overlap portraits'
         view.grab().save(str(ROOT / f'champion-preferences-{suffix}.png'))
 
     ranking.updateList([dict(row, mayhem=True) for row in rows])
@@ -127,17 +128,17 @@ async def verify():
     assert [item.championId for item in ranking.items] == [19, 64, 11]
     assert [item.availableRank for item in ranking.items] == [1, 2, 3]
     assert not any(item.opponent for item in ranking.items)
-    by_id = {item.championId: item for item in ranking.items}
+    by_id = {row.championId: row_editor(ranking, i) for i, row in enumerate(ranking.items)}
     assert not by_id[11].championIcon.recent, 'Ranked history must not appear as Mayhem performance'
     assert by_id[64].championIcon.recent and '海斗 1 场' in by_id[64].championIcon.toolTip()
     ranking.toggleFavorite(64)
     assert [item.championId for item in ranking.items] == [19, 64, 11]
     assert [item.availableRank for item in ranking.items] == [1, 2, 3]
     ranking.setAccount(dict(puuid='second-account'))
-    assert {item.championId for item in ranking.items if item.favorite} == {64}
-    assert not any(item.championIcon.recent for item in ranking.items)
+    assert {row.championId for i, row in enumerate(ranking.items) if row_editor(ranking, i).favorite} == {64}
+    assert not any(item.championIcon.recent for item in row_editors(ranking))
     ranking.setAccount('')
-    assert not any(item.favorite or item.favoriteButton.isEnabled() or item.championIcon.recent for item in ranking.items)
+    assert not any(item.favorite or item.favoriteButton.isEnabled() or item.championIcon.recent for item in row_editors(ranking))
     view.hide()
     print('PASS: local favorite restart/account isolation, mouse and keyboard toggles without guide navigation,')
     print('ranked/Mayhem recent summaries, duplicate/remake/unknown-result handling, counter markers,')

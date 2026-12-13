@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-refresh-test-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')

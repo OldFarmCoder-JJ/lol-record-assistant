@@ -333,7 +333,7 @@ class SettingInterface(SeraphineInterface):
             lambda: QDesktopServices.openUrl(QUrl(FEEDBACK_URL)))
         self.deleteResourceCard.clicked.connect(self.__showFlyout)
         self.viewLogCard.clicked.connect(
-            lambda: os.system(f'explorer {LOCAL_PATH}\\log')
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.join(LOCAL_PATH, 'log')))
         )
 
     def __onLolFolderCardClicked(self):

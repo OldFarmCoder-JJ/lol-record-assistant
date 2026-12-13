@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-recent-test-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')
@@ -75,7 +75,7 @@ async def verify():
     stats.data = dict(records=records)
     stats.setLane('MID')
     stats.render()
-    assert stats.viewCombo.currentData() == 'recent' and stats.laneCombo.isHidden()
+    assert stats.viewTabs.currentItem() is stats.recentTab and stats.laneCombo.isHidden()
     assert stats.table.rowCount() == 20 and stats.table.columnCount() == 7
     assert stats.table.item(0, 0).data(Qt.UserRole) == 86
     assert stats.table.item(0, 1).text() == '失败'
@@ -97,10 +97,10 @@ async def verify():
     await asyncio.sleep(.05)
 
     stats.setLane('MID')
-    stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('champions'))
+    stats.viewTabs.widget('champions').click()
     assert stats.table.columnCount() == 6 and not stats.laneCombo.isHidden()
     assert stats.table.rowCount() > 0
-    stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('recent'))
+    stats.viewTabs.widget('recent').click()
     assert stats.table.rowCount() == 20 and stats.table.columnCount() == 7
     await asyncio.gather(*list(stats.iconTasks.values()))
     window.setCurrentInterface(stats)

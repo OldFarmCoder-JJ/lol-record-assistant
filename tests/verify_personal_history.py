@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-ROOT=Path(__file__).resolve().parent
+ROOT=Path(__file__).resolve().parents[1]
 os.environ['APPDATA']=tempfile.mkdtemp(prefix='Seraphine-personal-test-')
 sys.path.insert(0,str(ROOT/'Seraphine'))
 os.chdir(ROOT/'Seraphine')
@@ -64,7 +64,7 @@ async def verify():
     window.modeComboBox.blockSignals(True)
     window.regionComboBox.blockSignals(True)
     window.personalStats.data={'records':records}
-    window.personalStats.viewCombo.setCurrentIndex(window.personalStats.viewCombo.findData('champions'))
+    window.personalStats.viewTabs.widget('champions').click()
     window.personalStats.setLane('TOP')
     window.personalStats.render()
     assert window.personalStats.table.rowCount()==3

@@ -7,9 +7,9 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-redesign-')
-sys.path.insert(0, str(ROOT / 'Seraphine'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 os.chdir(ROOT / 'Seraphine')
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
@@ -21,6 +21,7 @@ from app.lol.connector import connector
 from app.lol.opgg import opgg
 from app.lol.personal_history import aggregate
 from app.view.opgg_window import OpggWindow
+from tools.ranking_ui_checks import row_editor
 from app.view.opgg_tier_interface import ListItem
 
 LANES = ('TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT')
@@ -111,20 +112,20 @@ async def verify():
         assert len(calls) == count + 1 and 'ranking-v2' in window.versionLabel.text()
         assert tuple(ranking.items) == original_items
 
-        # Interrupt creation of a cold 170-row view. Staged old rows must be destroyed.
+        # Obsolete network results cannot replace the newer lane.
+        gate = asyncio.Future()
+        gates['aram_mayhem'] = gate
         select(window, 'aram_mayhem')
         cold = asyncio.create_task(window.updateAndSwitchTo(window.tierInterface, window.tierInterface))
-        await until(lambda: len(window.findChildren(ListItem)) > 60)
-        assert not cold.done(), 'Cold rendering must yield to new input before all rows are built'
-        assert window.stackedWidget.currentWidget() is window.waitingInterface, 'Old-mode rows must not masquerade as the new mode while preparing'
+        await until(lambda: 'aram_mayhem' not in gates)
+        assert window.stackedWidget.currentWidget() is window.waitingInterface
         select(window, lane='TOP')
         await window.updateAndSwitchTo(window.tierInterface, window.tierInterface)
+        gate.set_result(None)
         await cold
-        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         assert all(not item.info['mayhem'] for item in ranking.items)
-        assert len(window.findChildren(ListItem)) == len(ranking._rowPool)
 
-        # Cross enough datasets to force eviction; no retained rows grow without bound.
+        # Reach the final row of a long list without allocating one editor per hero.
         for _ in range(2):
             for lane in LANES:
                 select(window, lane=lane)
@@ -132,8 +133,15 @@ async def verify():
             select(window, 'aram_mayhem')
             await window.updateAndSwitchTo(window.tierInterface, window.tierInterface)
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-            assert len(ranking._rowPool) <= ranking.maxCachedRows
-            assert len(window.findChildren(ListItem)) == len(ranking._rowPool)
+            assert row_editor(ranking, 169).championId == 170
+            view = ranking.scrollArea
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            page = view.viewport().height() // 45 + 2
+            assert len(window.findChildren(ListItem)) <= 3 * page, (len(window.findChildren(ListItem)), page)
+            ranking.filterChampions('championId', [169])
+            assert view.model().rowCount() == 1 and row_editor(ranking, 0).championId == 169
+            ranking.showAllChampions()
+            assert view.model().rowCount() == 170
         ranking.setAvailable({1: '当前', 2: '备选席', 3: '备选席'})
         assert [item.championId for item in ranking.items[:3]] == [3, 2, 1]
         assert [item.availableRank for item in ranking.items[:3]] == [1, 2, 3]
@@ -142,7 +150,8 @@ async def verify():
         for theme in (Theme.LIGHT, Theme.DARK):
             setTheme(theme, save=False)
             await asyncio.sleep(.05)
-            for item in ranking.items[:4]:
+            for number in range(4):
+                item = row_editor(ranking, number)
                 assert not item.favoriteButton.geometry().intersects(item.championIcon.geometry())
                 assert item.favoriteButton.parent() is item
                 assert item.nameWidget.geometry().right() < item.tierLabel.geometry().left()
@@ -185,8 +194,11 @@ async def verify():
         stats.data = dict(records=records, updated=time.time())
         stats.puuid = 'test-account'
         stats.render()
+        recent_item = stats.table.item(0, 0)
+        stats.setLane('ADC')
+        assert stats.table.item(0, 0) is recent_item, 'Recent matches are independent of lane'
         count = len(notifications)
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('champions'))
+        stats.viewTabs.widget('champions').click()
         stats.laneCombo.setCurrentIndex(stats.laneCombo.findData('ALL'))
         assert stats.table.rowCount() == 4
         assert stats.gamesCard.value.text() == '5' and stats.resultsCard.value.text() == '1 / 2'
@@ -200,7 +212,7 @@ async def verify():
         stats.queueCombo.setCurrentIndex(stats.queueCombo.findData('mayhem'))
         assert stats.laneCombo.isHidden() and stats.table.rowCount() == 2
         assert stats.gamesCard.value.text() == '3' and stats.resultsCard.value.text() == '1 / 1'
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('recent'))
+        stats.viewTabs.widget('recent').click()
         assert stats.table.rowCount() == 3 and '海斗' in stats.scope.text()
         assert '重开' in [stats.table.item(r, 1).text() for r in range(3)]
 
@@ -226,7 +238,7 @@ async def verify():
         assert stats.puuid == 'new-account' and '读取失败' in stats.status.text()
         assert stats.emptyLabel.isVisible() is (window.stackedWidget.currentWidget() is stats)
         print('PASS: 25 navigation returns without disk/network/row rebuilding; retained scroll/version,')
-        print('late build rejection, expiry refresh, interrupted cold rendering, bounded row pool/eviction,')
+        print('late build rejection, expiry refresh, stale mode rejection, viewport-bounded rows and search,')
         print('portrait-safe favorites, Mayhem top3, factual one-game hero stats, ranked/Mayhem/lane scopes,')
         print('deduplication, remakes/unknowns, history notification dedupe and late/missing account protection.')
     finally:

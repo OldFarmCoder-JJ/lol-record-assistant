@@ -2,7 +2,8 @@
 import os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-from app.common.qt_runtime import configure_platform_plugins
+from app.common.qt_runtime import cache_windows_version, configure_platform_plugins
+cache_windows_version()
 configure_platform_plugins()
 
 from PyQt5.QtGui import QFont, QIcon
@@ -54,7 +55,6 @@ def main():
     app.installTranslator(seraphineTranslator)
 
     w = MainWindow()
-    w.show()
 
     eventLoop.run_until_complete(appCloseEvent.wait())
     eventLoop.close()

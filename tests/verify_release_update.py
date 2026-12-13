@@ -8,7 +8,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 from tools.build_release import write_manifest
 from app.common.update import safeReleasePath, validatePayload, prepareUpdate, installationDir

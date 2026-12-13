@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 from app.lol.draft_follow import DraftFollow, draft_target
 

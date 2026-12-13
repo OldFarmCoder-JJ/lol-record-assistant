@@ -11,7 +11,7 @@ from qasync import asyncSlot, asyncClose
 from PyQt5.QtGui import QColor, QPainter, QIcon, QShowEvent
 from PyQt5.QtCore import Qt, pyqtSignal, QSize, QRect, QEvent, QSignalBlocker
 from PyQt5.QtWidgets import (QHBoxLayout, QStackedWidget, QWidget, QLabel,
-                             QFrame, QVBoxLayout, QSpacerItem, QSizePolicy,
+                             QFrame, QVBoxLayout, QSizePolicy,
                              QApplication, QListWidget, QListWidgetItem)
 
 
@@ -34,11 +34,9 @@ from app.common.style_sheet import StyleSheet
 from app.common.signals import signalBus
 from app.common.util import getLolClientWindowPos
 from app.common.qfluentwidgets import (FramelessWindow, isDarkTheme, BackgroundAnimationWidget,
-                                       FluentTitleBar,  ComboBox, BodyLabel, ToolTipFilter,
-                                       ToolTipPosition, IndeterminateProgressRing, setTheme,
-                                       Theme, PushButton, SearchLineEdit, ToolButton,
+                                       FluentTitleBar,  ComboBox, BodyLabel, Pivot,
+                                       IndeterminateProgressRing, PushButton, SearchLineEdit,
                                        FlyoutViewBase, Flyout, FlyoutAnimationType, CheckBox, CaptionLabel)
-from app.components.transparent_button import TransparentToggleButton
 from app.view.opgg_tier_interface import TierInterface
 from app.view.opgg_build_interface import BuildInterface
 from app.view.bp_assistant_widget import ALIASES
@@ -140,12 +138,14 @@ class OpggWindow(OpggWindowBase):
     def __init__(self, parent=None):
         super().__init__()
 
-        # setTheme(Theme.LIGHT)
         self.vBoxLayout = QVBoxLayout(self)
 
         self.filterLayout = QHBoxLayout()
-        self.searchButton = ToolButton(Icon.SEARCH)
-        self.toggleButton = TransparentToggleButton(Icon.APPLIST, Icon.PERSON)
+        self.searchButton = PushButton(Icon.SEARCH, '找英雄')
+        self.pageNav = Pivot()
+        self.rankButton = self.pageNav.addItem('ranking', '英雄排行', lambda: self.__onToggleButtonClicked(0))
+        self.guideButton = self.pageNav.addItem('guide', '英雄攻略', lambda: self.__onToggleButtonClicked(1))
+        self.guideButton.setToolTip('在排行中点选英雄，查看该英雄的攻略')
         self.modeComboBox = ComboBox()
         self.regionComboBox = ComboBox()
         self.tierComboBox = ComboBox()
@@ -180,8 +180,9 @@ class OpggWindow(OpggWindowBase):
         self.personalStats.reviewButton.clicked.connect(self.openDraftReview)
         self.reviewDialog.marked.connect(self.markDraftReview)
         self.reviewDialog.refresh.clicked.connect(self.syncDraftResults)
-        self.personalButton = PushButton('战绩统计')
-        self.personalButton.clicked.connect(self.__togglePersonalStats)
+        self.personalButton = self.pageNav.addItem('personal', '我的战绩', self.__openPersonalStats)
+        self.pageNav.setItemFontSize(16)
+        self.pageNav.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.personalContext = CaptionLabel('本人战绩 · 仅已读取范围')
         self.personalContext.hide()
 
@@ -259,7 +260,7 @@ class OpggWindow(OpggWindowBase):
         self.__initWindow()
         self.__initLayout()
         self.hextechLive = HextechDraftAssistant(self)
-        self.vBoxLayout.insertWidget(1, self.hextechLive.bar)
+        self.draftLayout.insertWidget(0, self.hextechLive.bar)
         QApplication.instance().aboutToQuit.connect(self.stop)
         self.personalStats.setLane(self.positionComboBox.currentData())
         self.personalStats.laneChanged.connect(self.__onPersonalLaneChanged)
@@ -698,10 +699,6 @@ class OpggWindow(OpggWindowBase):
         self.setWindowIcon(QIcon("app/resource/images/tactics.png"))
         self.setWindowTitle("英雄排行与攻略")
 
-        self.toggleButton.setToolTip(self.tr("Show Tier / Build"))
-        self.toggleButton.installEventFilter(ToolTipFilter(
-            self.toggleButton, 500, ToolTipPosition.TOP))
-
         self.modeComboBox.addItem(
             self.tr("Ranked"), icon="app/resource/images/sr-victory.png", userData='ranked')
         # 海克斯大乱斗（ARAM: Mayhem，queue 2400）
@@ -756,8 +753,6 @@ class OpggWindow(OpggWindowBase):
         self.__setComboBoxCurrentData(
             self.positionComboBox, cfg.get(cfg.opggPosition))
 
-        self.stackedWidget.currentChanged.connect(
-            self.__onStackedWidgetCurrentChanged)
         self.modeComboBox.currentIndexChanged.connect(
             self.__onModeChanged)
         self.regionComboBox.currentIndexChanged.connect(
@@ -767,7 +762,6 @@ class OpggWindow(OpggWindowBase):
         self.positionComboBox.currentIndexChanged.connect(
             self.__onPositionChanged)
 
-        self.toggleButton.changed.connect(self.__onToggleButtonClicked)
         self.searchButton.clicked.connect(self.__onSearchButtonClicked)
 
         signalBus.toOpggBuildInterface.connect(
@@ -786,19 +780,25 @@ class OpggWindow(OpggWindowBase):
         return index
 
     def __initLayout(self):
-        self.filterLayout.addWidget(self.toggleButton)
+        navigation = QHBoxLayout()
+        navigation.addWidget(self.pageNav)
+        navigation.addStretch()
+        navigation.addWidget(self.reviewEntry)
+        navigation.addWidget(self.personalContext)
+        self.filterLayout.setSpacing(6)
+        for box, name in ((self.modeComboBox, '游戏模式'), (self.positionComboBox, '分路'),
+                          (self.regionComboBox, '统计地区'), (self.tierComboBox, '段位')):
+            box.setAccessibleName(name)
+            self.filterLayout.addWidget(box)
+        self.filterLayout.addStretch()
         self.filterLayout.addWidget(self.searchButton)
-        self.filterLayout.addWidget(self.modeComboBox)
-        self.filterLayout.addWidget(self.regionComboBox)
-        self.filterLayout.addWidget(self.tierComboBox)
-        self.filterLayout.addWidget(self.positionComboBox)
-        self.filterLayout.addWidget(self.personalButton)
-        self.filterLayout.addWidget(self.personalContext)
         self.filterLayout.addWidget(self.debugButton)
-        self.filterLayout.addSpacerItem(QSpacerItem(
-            0, 0, QSizePolicy.Expanding,  QSizePolicy.Fixed))
-        self.filterLayout.addWidget(self.versionLabel)
-        self.filterLayout.addSpacing(4)
+
+        self.draftPanel = QWidget()
+        self.draftLayout = QVBoxLayout(self.draftPanel)
+        self.draftLayout.setContentsMargins(0, 0, 0, 0)
+        self.draftLayout.setSpacing(3)
+        self.statusBar.layout().insertWidget(1, self.versionLabel)
 
         self.stackedWidget.addWidget(self.tierInterface)
         self.stackedWidget.addWidget(self.buildInterface)
@@ -808,24 +808,32 @@ class OpggWindow(OpggWindowBase):
         self.stackedWidget.addWidget(self.personalStats)
 
         self.vBoxLayout.setAlignment(Qt.AlignTop)
+        self.vBoxLayout.setContentsMargins(8, 2, 8, 6)
+        self.vBoxLayout.setSpacing(4)
+        self.vBoxLayout.addLayout(navigation)
         self.vBoxLayout.addLayout(self.filterLayout)
         self.vBoxLayout.addWidget(self.statusBar)
-        self.vBoxLayout.addWidget(self.reviewEntry)
+        self.vBoxLayout.addWidget(self.draftPanel)
         draftControls = QHBoxLayout()
         draftControls.addWidget(self.enemyJungle)
         draftControls.addWidget(self.jungleOrder)
         draftControls.addStretch()
-        self.vBoxLayout.addLayout(draftControls)
-        self.vBoxLayout.addWidget(self.ownGuide, 0, Qt.AlignLeft)
-        self.vBoxLayout.addWidget(self.masterLabel)
-        self.vBoxLayout.addWidget(self.masterList)
-        self.vBoxLayout.addWidget(self.stackedWidget,1)
+        self.draftLayout.addLayout(draftControls)
+        self.draftLayout.addWidget(self.ownGuide, 0, Qt.AlignLeft)
+        self.draftLayout.addWidget(self.masterLabel)
+        self.draftLayout.addWidget(self.masterList)
+        self.vBoxLayout.addWidget(self.stackedWidget, 1)
+
+        # addWidget emits currentChanged for the first page. Until the layouts
+        # above own the controls, setVisible(True) would open top-level windows.
+        self.stackedWidget.currentChanged.connect(self.__onStackedWidgetCurrentChanged)
+        self.__onStackedWidgetCurrentChanged()
 
     @asyncSlot()
-    async def __togglePersonalStats(self):
+    async def __openPersonalStats(self):
         if self.stackedWidget.currentWidget() is self.personalStats:
-            await self.showRanking()
             return
+        self._pendingFilterToken = None
         self.loadRevision += 1
         self.personalStats.setMode(self.modeComboBox.currentData())
         self.setCurrentInterface(self.personalStats)
@@ -846,45 +854,42 @@ class OpggWindow(OpggWindowBase):
         target = self.tierInterface if index == 0 else self.buildInterface
         if target is self.tierInterface:
             await self.showRanking()
+        elif not self.buildInterface.getCurrentChampionId():
+            await self.showRanking()
+            if self.stackedWidget.currentWidget() is self.tierInterface:
+                self.pageNav.setCurrentItem('ranking')
+                self.__onSearchButtonClicked()
         else:
-            await self.updateAndSwitchTo(self.stackedWidget.currentWidget(), target)
+            await self.__toChampionBuildInterface(
+                self.buildInterface.getCurrentChampionId(), self.modeComboBox.currentData(),
+                self.positionComboBox.currentData())
 
     def __onStackedWidgetCurrentChanged(self):
         widget = self.stackedWidget.currentWidget()
-        self.personalButton.setText('返回排行' if widget is self.personalStats else '战绩统计')
-        self.personalButton.setVisible(True)
-        self.retryRankingButton.setVisible(widget not in (self.personalStats, self.homeInterface))
-        self.rankStatus.setVisible(widget is not self.personalStats)
-        self.statusBar.setVisible(widget is not self.personalStats)
+        personal = widget is self.personalStats
+        home = widget is self.homeInterface
+        self.pageNav.setVisible(not home)
+        self.reviewEntry.setVisible(not personal)
+        self.draftPanel.setVisible(not personal)
+        self.statusBar.setVisible(not personal and not home)
+        self.retryRankingButton.setVisible(not home and not personal)
         self.__configureFilterVisibility()
-        self.setComboBoxesEnabled(True)
-
-        if widget is self.homeInterface:
-            self.setComboBoxesEnabled(False)
-        elif widget is self.waitingInterface:
-            self.toggleButton.setEnabled(False)
-            self.searchButton.setEnabled(False)
-            self.personalButton.setEnabled(False)
-        elif widget in [self.buildInterface, self.errorInterface, self.personalStats]:
-            self.searchButton.setEnabled(False)
-
-        if widget is self.tierInterface \
-                and not self.buildInterface.getCurrentChampionId():
-            self.toggleButton.setEnabled(False)
-
-        if (index := self.stackedWidget.currentIndex()) in [0, 1]:
-            self.toggleButton.setCurrentIcon(index)
+        self.setComboBoxesEnabled(not home)
+        self.searchButton.setVisible(widget is self.tierInterface)
+        target = self.requestedInterface if widget in (self.waitingInterface, self.errorInterface) else widget
+        route = 'personal' if personal else 'guide' if target is self.buildInterface else 'ranking'
+        self.pageNav.setCurrentItem(route)
 
     def __configureFilterVisibility(self):
-        personal = self.stackedWidget.currentWidget() is self.personalStats
+        widget = self.stackedWidget.currentWidget()
+        personal = widget is self.personalStats
+        browsing = widget not in (self.personalStats, self.homeInterface)
         ranked = self.modeComboBox.currentData() == 'ranked'
-        for widget in (self.toggleButton, self.searchButton, self.modeComboBox, self.versionLabel):
-            widget.setVisible(not personal)
-        for widget in (self.regionComboBox, self.tierComboBox, self.positionComboBox):
-            widget.setVisible(ranked and not personal)
+        self.modeComboBox.setVisible(browsing)
+        for box in (self.regionComboBox, self.tierComboBox, self.positionComboBox):
+            box.setVisible(ranked and browsing)
         self.personalContext.setVisible(personal)
-        self.setWindowTitle('战绩统计' if personal else
-            '英雄排行与攻略' if ranked else '腾讯 101 · 海克斯大乱斗')
+        self.setWindowTitle('战术中心')
 
     def __onSearchButtonClicked(self):
         # 点击之后弹出的搜索框是空白的，让下方的所有英雄重新显示出来比较符合直觉
@@ -913,7 +918,8 @@ class OpggWindow(OpggWindowBase):
             self.tierInterface.tierList.filterChampions('name', text)
 
     def setComboBoxesEnabled(self, enabled):
-        self.toggleButton.setEnabled(enabled)
+        self.rankButton.setEnabled(enabled)
+        self.guideButton.setEnabled(enabled)
         self.searchButton.setEnabled(enabled)
         self.modeComboBox.setEnabled(enabled)
         self.regionComboBox.setEnabled(enabled)
@@ -1189,7 +1195,7 @@ class OpggWindow(OpggWindowBase):
         self._pendingFilterToken = None
 
         # 如果是在出错的界面请求的更新，则需要知道是因为刷新了啥才进入到的出错界面
-        if current is self.errorInterface:
+        if to is self.errorInterface:
             # 将目标界面置为进入错误界面之前的界面
             to = self.errorInterface.getFromInterface()
         if to not in (self.tierInterface, self.buildInterface):
@@ -1210,7 +1216,7 @@ class OpggWindow(OpggWindowBase):
             return
         if cached:
             try:
-                if not await self.__applyTierPayload(cached['payload'], revision, selection):
+                if not self.__applyTierPayload(cached['payload'], revision, selection):
                     return
             except (KeyError, TypeError, ValueError, AttributeError):
                 cached = None
@@ -1240,7 +1246,7 @@ class OpggWindow(OpggWindowBase):
             if not self.__requestCurrent(revision, selection):
                 return
             if cached:
-                if not await self.__applyTierPayload(cached['payload'], revision, selection, force=True):
+                if not self.__applyTierPayload(cached['payload'], revision, selection, force=True):
                     return
                 self.setCurrentInterface(self.tierInterface)
                 stamp = datetime.fromtimestamp(cached['storedAt']).strftime('%m-%d %H:%M')
@@ -1284,7 +1290,7 @@ class OpggWindow(OpggWindowBase):
             fraction=analysis.fraction.currentData(), only_strong=analysis.strongOnly.isChecked(),
             strict=analysis.strict.isChecked() and self.regionComboBox.currentData() == 'consensus')
 
-    async def __applyTierPayload(self, payload, revision, selection, *, force=False):
+    def __applyTierPayload(self, payload, revision, selection, *, force=False):
         if not self.__requestCurrent(revision, selection):
             return False
         key = self.__rankingKey()
@@ -1292,50 +1298,25 @@ class OpggWindow(OpggWindowBase):
             self.__setVersionLabel(payload)
             return True
         data = copy.deepcopy(payload)
-        icon_paths = {}
-        def usable_icons(value):
-            if isinstance(value, dict):
-                for key, item in value.items():
-                    if key == 'icon' and isinstance(item, str):
-                        if item not in icon_paths:
-                            icon_paths[item] = item if Path(item).is_file() else 'app/resource/images/champion-0.png'
-                        value[key] = icon_paths[item]
-                    else:
-                        usable_icons(item)
-            elif isinstance(value, list):
-                for item in value:
-                    usable_icons(item)
-        usable_icons(data)
         mode = self.modeComboBox.currentData()
-        native = data.get('source') != 'rift-analysis' or data.get('region') == 'cn'
-        staged = {}
-        if data.get('source') == 'rift-analysis' and native:
-            ids = {row['championId'] for row in data['data']}
-            rows = [row for row in data['legacyRows'] if row['championId'] in ids]
-        elif native:
+        self.__configureMode(mode, self.regionComboBox.currentData())
+        if data.get('source') == 'rift-analysis':
+            self.tierInterface.showAnalysis(data, context=key)
+        else:
+            self.tierInterface.showAnalysis(None)
             rows = data['data'][self.positionComboBox.currentData()] if mode == 'ranked' else data['data']
-        if native:
-            staged = await self.tierInterface.tierList.prepareRows(rows,
-                lambda: self.__requestCurrent(revision, selection))
-            if staged is None:
-                return False
-        try:
-            self.__configureMode(mode, self.regionComboBox.currentData())
-            if data.get('source') == 'rift-analysis':
-                self.tierInterface.showAnalysis(data, context=key, staged=staged)
-            else:
-                self.tierInterface.showAnalysis(None)
-                self.tierInterface.tierList.updateList(rows, context=key, staged=staged)
-            self.__setVersionLabel(data)
-            self.displayedRankingKey = key
-            self._displayedTierPayload = copy.deepcopy(payload)
-            self.refreshDraftMaster()
-            return True
-        finally:
-            self.tierInterface.tierList.discardRows(staged)
+            self.tierInterface.tierList.updateList(rows, context=key)
+        self.__setVersionLabel(data)
+        self.displayedRankingKey = key
+        self._displayedTierPayload = data
+        self.refreshDraftMaster()
+        return True
 
     @asyncSlot()
     async def __retryRanking(self):
+        if self.requestedInterface is self.buildInterface:
+            await self.updateAndSwitchTo(self.buildInterface, self.buildInterface)
+            return
         mode = self.modeComboBox.currentData()
         region = self.regionComboBox.currentData()
         tier = 'all' if mode == 'aram_mayhem' else self.tierComboBox.currentData()
@@ -1374,7 +1355,6 @@ class OpggWindow(OpggWindowBase):
         self.versionLabel.setText(text)
 
     def __configureMode(self, mode, region):
-        self.personalButton.setVisible(True)
         desktop = QApplication.desktop().availableGeometry()
         width = 640
         self.setFixedSize(min(width, desktop.width()), min(826, desktop.height()))
@@ -1408,7 +1388,7 @@ class OpggWindow(OpggWindowBase):
         fetched_at = time.time()
         if not self.__requestCurrent(revision, selection):
             return
-        if not await self.__applyTierPayload(data, revision, selection):
+        if not self.__applyTierPayload(data, revision, selection):
             return
         await asyncio.to_thread(self.rankingCache.put, cache_key, data, fetched_at=fetched_at)
 
@@ -1575,7 +1555,7 @@ class HomeInterface(QFrame):
         super().__init__(parent)
 
         self.vBoxLayout = QVBoxLayout(self)
-        self.title = QLabel(self.tr("Waiting for LOL Client"))
+        self.title = QLabel('登录英雄联盟后，自动载入英雄排行')
 
         self.__initWidget()
         self.__initLayout()

@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-root = Path(__file__).resolve().parent
+root = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='seraphine-draft-master-')
 os.chdir(root / 'Seraphine')
 sys.path.insert(0, os.getcwd())

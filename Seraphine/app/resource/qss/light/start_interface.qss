@@ -1,15 +1,28 @@
-QScrollArea {
-    background-color: transparent;
+QScrollArea, QWidget#homePage {
+    background: transparent;
     border: none;
 }
-
-QLabel#label1 {
-    font: bold 33px 'Microsoft YaHei', 'Segoe UI', ;
-    color: black;
+QLabel#pageTitle, QLabel#sectionTitle {
+    color: #183548;
+    font: 600 26px "Microsoft YaHei UI";
 }
-
-QLabel#label2,
-QLabel#label3 {
-    font: 14px 'Segoe UI', 'Microsoft YaHei';
-    color: rgb(131, 131, 131)
+QLabel#sectionTitle { font-size: 18px; }
+QLabel#connectionTitle {
+    color: #f2fafb;
+    font: 600 26px "Microsoft YaHei UI";
 }
+QLabel#connectionHint {
+    color: #c4dee5;
+    font: 14px "Microsoft YaHei UI";
+}
+QPushButton#launchButton {
+    background: #85e8d8;
+    color: #102d42;
+    font: 600 14px "Microsoft YaHei UI";
+    padding: 7px 18px;
+    border: 2px solid transparent;
+    border-radius: 7px;
+}
+QPushButton#launchButton:hover { background: #acfae9; }
+QPushButton#launchButton:pressed { background: #60d1c6; }
+QPushButton#launchButton:focus { border-color: #ffffff; }

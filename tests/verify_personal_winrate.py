@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DATA = Path(os.environ['APPDATA']) / 'Seraphine'
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-personal-winrate-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
@@ -89,7 +89,7 @@ async def verify():
     stats.historyChanged.connect(lambda values: events.append(values))
     stats.data = dict(records=records, warnings=['界面演示数据，非本人战绩。'])
     stats.puuid = 'demo-account'
-    stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('champions'))
+    stats.viewTabs.widget('champions').click()
     stats.queueCombo.setCurrentIndex(stats.queueCombo.findData('solo'))
     stats.setLane('JUNGLE')
     stats.render()
@@ -141,12 +141,12 @@ async def verify():
         assert stats.table.rowCount() == 1 and stats.table.item(0, 3).text() == '0.0% · 观察中'
         stats.queueCombo.setCurrentIndex(stats.queueCombo.findData('mayhem'))
         assert stats.table.rowCount() == 1 and stats.table.item(0, 3).text() == '100.0% · 强势'
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('recent'))
+        stats.viewTabs.widget('recent').click()
         assert stats.sortCombo.isHidden() and stats.table.columnCount() == 7
         assert stats.table.item(0, 3).data(PERFORMANCE_ROLE) is None
         assert stats.winRateCard.value.text() == '100.0%'
         stats.data = dict(records=[])
-        stats.viewCombo.setCurrentIndex(stats.viewCombo.findData('champions'))
+        stats.viewTabs.widget('champions').click()
         stats.render()
         assert stats.table.rowCount() == 0 and stats.winRateCard.value.text() == '—'
         print('PASS: win-rate arithmetic, thresholds, remakes/unknowns, small samples, conservative sorting,')

@@ -5,11 +5,11 @@ from pathlib import Path
 import time
 
 from PyQt5.QtCore import Qt, pyqtSignal, QEvent, QRectF
-from PyQt5.QtGui import QIcon, QColor
+from PyQt5.QtGui import QIcon, QColor, QPixmap
 from PyQt5.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QStyledItemDelegate,
     QStyleOptionViewItem, QStyle, QApplication)
-from app.common.qfluentwidgets import (BodyLabel, CaptionLabel, SubtitleLabel,
+from app.common.qfluentwidgets import (BodyLabel, CaptionLabel, SegmentedWidget,
     ComboBox, PushButton, TableWidget, setCustomStyleSheet, isDarkTheme, qconfig)
 from app.common.config import LOCAL_PATH
 from app.lol.connector import connector, gameIconCachePath
@@ -116,7 +116,11 @@ class PersonalChampionsWidget(QWidget):
         layout.setContentsMargins(4, 8, 4, 4)
         layout.setSpacing(10)
         header = QHBoxLayout()
-        header.addWidget(SubtitleLabel('战绩统计'))
+        self.viewTabs = SegmentedWidget()
+        self.recentTab = self.viewTabs.addItem('recent', '最近对局', self.onScopeChanged)
+        self.viewTabs.addItem('champions', '英雄使用统计', self.onScopeChanged)
+        self.viewTabs.setCurrentItem('recent')
+        header.addWidget(self.viewTabs)
         header.addStretch()
         self.refreshButton = PushButton('刷新战绩')
         self.reviewButton = PushButton('BP 推荐复盘')
@@ -125,11 +129,6 @@ class PersonalChampionsWidget(QWidget):
         layout.addLayout(header)
 
         filters = QHBoxLayout()
-        self.viewCombo = ComboBox()
-        self.viewCombo.addItem('最近对局', userData='recent')
-        self.viewCombo.addItem('英雄使用统计', userData='champions')
-        self.viewCombo.setMinimumWidth(145)
-        filters.addWidget(self.viewCombo)
         self.recentLimitCombo = ComboBox()
         for count in (20, 50, 100):
             self.recentLimitCombo.addItem(f'最近{count}场', userData=count)
@@ -189,17 +188,15 @@ class PersonalChampionsWidget(QWidget):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
-        light = ('#historyStatCard { background: #edf4fa; border: 1px solid #d6e3ef; border-radius: 8px; }'
-                 '#historyStatValue { color: #174d78; font: 22px "Microsoft YaHei"; }')
-        dark = ('#historyStatCard { background: #27323d; border: 1px solid #3b4a59; border-radius: 8px; }'
-                '#historyStatValue { color: #c6e5ff; font: 22px "Microsoft YaHei"; }')
+        light = ('#historyStatCard { background: #eef7f6; border: 1px solid #d7e8e8; border-radius: 8px; }'
+                 '#historyStatValue { color: #166e71; font: 22px "Microsoft YaHei"; }')
+        dark = ('#historyStatCard { background: #243637; border: 1px solid #35494e; border-radius: 8px; }'
+                '#historyStatValue { color: #85e8d8; font: 22px "Microsoft YaHei"; }')
         setCustomStyleSheet(self, light, dark)
         CustomStyleSheet(self).apply(self)
         self.refreshButton.clicked.connect(self.requestRefresh)
-        self.laneCombo.currentIndexChanged.connect(self.render)
-        self.laneCombo.currentIndexChanged.connect(lambda _: self.laneChanged.emit(self.laneCombo.currentData()))
+        self.laneCombo.currentIndexChanged.connect(self.onLaneChanged)
         self.table.cellDoubleClicked.connect(self.chooseChampion)
-        self.viewCombo.currentIndexChanged.connect(self.onScopeChanged)
         self.queueCombo.currentIndexChanged.connect(self.onScopeChanged)
         self.recentLimitCombo.currentIndexChanged.connect(self.onScopeChanged)
         self.sortCombo.currentIndexChanged.connect(self.render)
@@ -215,6 +212,11 @@ class PersonalChampionsWidget(QWidget):
         index = self.laneCombo.findData(lane)
         if index >= 0:
             self.laneCombo.setCurrentIndex(index)
+
+    def onLaneChanged(self):
+        if self.viewTabs.currentItem() is not self.recentTab and self.queueCombo.currentData() != 'mayhem':
+            self.render()
+        self.laneChanged.emit(self.laneCombo.currentData())
 
     def setMode(self, mode):
         mayhem = mode == 'aram_mayhem'
@@ -238,6 +240,7 @@ class PersonalChampionsWidget(QWidget):
             self.task.cancel()
         for task in self.iconTasks.values():
             task.cancel()
+        self.iconTasks.clear()
 
     def disconnect(self):
         self.stop()
@@ -254,9 +257,8 @@ class PersonalChampionsWidget(QWidget):
 
     def onScopeChanged(self, *args):
         self.render()
-        if (self.viewCombo.currentData() == 'recent' and self.puuid and connector.lcuSess is not None
-                and len(select_records(self.data['records'], QUEUE_SCOPES[self.queueCombo.currentData()]))
-                < self.recentLimitCombo.currentData()):
+        if (self.viewTabs.currentItem() is self.recentTab and self.puuid and connector.lcuSess is not None
+                and self.table.rowCount() < self.recentLimitCombo.currentData()):
             self.requestRefresh()
 
     async def refresh(self, serial):
@@ -264,7 +266,7 @@ class PersonalChampionsWidget(QWidget):
         self.status.setText('正在读取近期对局，整理战绩统计…')
         account_revision = self.accountRevision
         queues = QUEUE_SCOPES[self.queueCombo.currentData()]
-        target = self.recentLimitCombo.currentData() if self.viewCombo.currentData() == 'recent' else 20
+        target = self.recentLimitCombo.currentData() if self.viewTabs.currentItem() is self.recentTab else 20
         try:
             profile = await asyncio.wait_for(connector.getCurrentSummoner(), 6)
             if serial != self.serial or account_revision != self.accountRevision:
@@ -297,7 +299,7 @@ class PersonalChampionsWidget(QWidget):
         if self._publishedAccount != self.puuid or records is not self._publishedRecords:
             self._publishedAccount, self._publishedRecords = self.puuid, records
             self.historyChanged.emit(records)
-        recent = self.viewCombo.currentData() == 'recent'
+        recent = self.viewTabs.currentItem() is self.recentTab
         mayhem = self.queueCombo.currentData() == 'mayhem'
         recent_limit = self.recentLimitCombo.currentData()
         self.recentLimitCombo.setVisible(recent)
@@ -359,8 +361,10 @@ class PersonalChampionsWidget(QWidget):
         item.setToolTip(item.text())
         item.setData(Qt.UserRole, hero)
         item.setData(Qt.UserRole + 1, lane)
-        item.setIcon(QIcon(self.icons.get(hero) or gameIconCachePath('champion', hero)))
         self.requestIcon(hero)
+        path = self.icons.get(hero)
+        if path:
+            item.setIcon(QIcon(QPixmap(path)))
         return item
 
     def _cell(self, row, column, text, color=None, tooltip=''):
@@ -425,7 +429,7 @@ class PersonalChampionsWidget(QWidget):
                 ('#f08c96' if isDarkTheme() else '#bd3546') if outcome == '失败' else None)
 
     def updateResultColors(self):
-        if self.viewCombo.currentData() == 'recent':
+        if self.viewTabs.currentItem() is self.recentTab:
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 1)
                 color = self.resultColor(item.text()) if item else None
@@ -458,14 +462,16 @@ class PersonalChampionsWidget(QWidget):
             if not path:
                 return
             self.icons[hero] = path
+            icon = QIcon(QPixmap(path))
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
                 if item and item.data(Qt.UserRole) == hero:
-                    item.setIcon(QIcon(path))
+                    item.setIcon(icon)
         except Exception:
             pass
         finally:
-            self.iconTasks.pop(hero, None)
+            if self.iconTasks.get(hero) is asyncio.current_task():
+                self.iconTasks.pop(hero, None)
 
     def chooseChampion(self, row, col):
         item = self.table.item(row, 0)

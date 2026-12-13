@@ -1,6 +1,6 @@
 QLabel#titleLabel {
-    font: 33px 'Microsoft YaHei', 'Segoe UI';
-    color: black;
+    font: 600 26px "Microsoft YaHei UI";
+    color: #183548;
     background-color: transparent;
 }
 

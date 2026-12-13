@@ -10,24 +10,12 @@ QScrollArea {
 
 
 QLabel#settingLabel {
-    font: 33px 'Microsoft YaHei';
+    font: 600 26px "Microsoft YaHei UI";
+    color: #183548;
     background-color: transparent;
 }
 
-/* SettingInterface,
-#scrollWidget {
-    background-color: rgb(249, 249, 249);
-}
 
-QScrollArea {
-    background-color: rgb(249, 249, 249);
-    border: none;
-}
-
-QLabel#settingLabel {
-    font: 33px 'Microsoft YaHei Light';
-    background-color: transparent;
-} */
 
 ColorAnimationFrame {
     border: 1px solid;

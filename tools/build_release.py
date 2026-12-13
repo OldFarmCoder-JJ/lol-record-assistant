@@ -38,7 +38,7 @@ def main():
     source = ROOT / 'Seraphine'
     version = re.search(r'^VERSION = "([^"]+)"', (source / 'app/common/config.py').read_text(encoding='utf-8'), re.M)[1]
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    if subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', 'Seraphine', 'tools/build_release.py'], cwd=ROOT).returncode:
+    if subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', 'Seraphine', 'tools/build_release.py', 'tools/pyi_windows_version.py'], cwd=ROOT).returncode:
         raise SystemExit('Commit source changes before creating a release.')
     output = (ROOT / 'release' / ('v' + version)).resolve()
     work = (ROOT / '.build' / ('v' + version)).resolve()
@@ -64,6 +64,7 @@ def main():
         print('Qt build paths verified using an ASCII dependency copy.', flush=True)
     command = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--windowed', '--name', 'Seraphine',
                '--distpath', str(output), '--workpath', str(work / 'build'), '--specpath', str(work),
+               '--runtime-hook', str(ROOT / 'tools/pyi_windows_version.py'),
                '--paths', str(source), '--icon', str(source / 'app/resource/images/logo.ico')]
     for name in ('images', 'qss', 'i18n', 'icons', 'bin'):
         command += ['--add-data', str(source / 'app/resource' / name) + os.pathsep + 'app/resource/' + name]

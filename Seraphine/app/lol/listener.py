@@ -1,16 +1,8 @@
-import subprocess
-import logging
-import json
-
-import asyncio
-from PyQt5.QtCore import QThread, pyqtSignal
-import aiohttp
+from PyQt5.QtCore import QThread
 
 from app.common.logger import logger
 from app.common.signals import signalBus
-from app.common.util import getLolClientPids, isLolGameProcessExist, getTasklistPath
-
-TAG = "Listener"
+from app.common.util import lolProcesses
 
 
 class LolProcessExistenceListener(QThread):
@@ -21,15 +13,14 @@ class LolProcessExistenceListener(QThread):
         super().__init__(parent)
 
     def run(self):
-        path = getTasklistPath()
-
-        if not path:
-            signalBus.tasklistNotFound.emit()
-            return
-
         while True:
-            # Get all currently running client pids
-            pids = getLolClientPids(path)
+            try:
+                pids, playing = lolProcesses()
+            except OSError as error:
+                # A failed scan is not a disconnect.
+                logger.warning(f'Client detection failed: {error}', 'Listener')
+                self.msleep(1500)
+                continue
 
             # If there are clients running
             if len(pids) != 0:
@@ -48,7 +39,7 @@ class LolProcessExistenceListener(QThread):
 
             # If no clients are running, and there was a client running in the last check
             else:
-                if self.runningPid and not isLolGameProcessExist(path):
+                if self.runningPid and not playing:
                     self.runningPid = 0
                     signalBus.lolClientEnded.emit()
 

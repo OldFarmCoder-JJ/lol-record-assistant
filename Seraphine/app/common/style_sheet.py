@@ -189,40 +189,40 @@ def __getTeam2Color():
 
 
 # Defines the color of hero cards in the OPGG hero ranking.
+def _tierColors(rgb):
+    # Keep the tier visible without framing every row like a selection.
+    alpha = 22 if isDarkTheme() else 13
+    return tuple(QColor(*rgb, opacity) for opacity in (alpha, alpha + 23, alpha + 40, alpha + 17))
+
+
 @colorManager.registerColor('tier0')
 def __getTier0Color():
-    color = QColor.fromRgb(232, 64, 87, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((177, 113, 225))
 
 
 @colorManager.registerColor('tier1')
 def __getTier1Color():
-    color = QColor.fromRgb(0, 147, 255, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((60, 142, 224))
 
 
 @colorManager.registerColor('tier2')
 def __getTier2Color():
-    color = QColor.fromRgb(0, 187, 163, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((14, 168, 149))
 
 
 @colorManager.registerColor('tier3')
 def __getTier3Color():
-    color = QColor.fromRgb(255, 185, 0, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((216, 150, 39))
 
 
 @colorManager.registerColor('tier4')
 def __getTier4Color():
-    color = QColor.fromRgb(154, 164, 175, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((132, 150, 167))
 
 
 @colorManager.registerColor('tier5')
 def __getTier5Color():
-    color = QColor.fromRgb(168, 138, 103, 39)
-    return __getStyleSheetColor(color)
+    return _tierColors((168, 138, 103))
 
 
 @colorManager.registerColor("deaths")

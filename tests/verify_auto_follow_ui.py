@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-follow-ui-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')
@@ -166,7 +166,7 @@ async def verify():
     assert window.stackedWidget.currentWidget() is window.personalStats
     assert window.modeComboBox.currentData() == 'aram_mayhem'
     assert window.personalButton.isVisible(), 'Auto-follow hid the personal page return control'
-    await window._OpggWindow__togglePersonalStats.__wrapped__(window)
+    window.rankButton.click()
     await until(lambda: shown(11))
 
     # A confirmed snapshot recovers a missed ChampSelect WebSocket transition.
@@ -187,6 +187,18 @@ async def verify():
         signalBus.gameStatusChanged.emit(phase)
     window.hide()
     snapshot = {'phase': 'Lobby'}
+    # The jungle panel needs both regional boards and qualifying DraftGap samples.
+    async def jungle_inputs(tier):
+        patch = {'version': 'TEST', 'championData': {
+            str(hero): {'statsByRole': {'1': {'games': 6000, 'wins': 3000}}}
+            for hero in (11, 64)}}
+        board = {(hero, '1'): {'winRate': .5} for hero in (11, 64)}
+        return patch, patch, {'cn': board, 'kr': board}
+    async def local_icon(hero):
+        return 'app/resource/images/champion-0.png'
+    opgg.jungleDraftInputs = jungle_inputs
+    opgg.getBPChampionIcon = local_icon
+    opgg.session = SimpleNamespace(closed=False)
     async def changing_flow(): return snapshot
     async def second_session():
         s = draft(351, 'jungle')

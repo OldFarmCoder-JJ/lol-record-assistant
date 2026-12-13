@@ -18,7 +18,7 @@ from PyQt5.QtCore import QObject
 from app.common.config import cfg, LOCAL_PATH
 from app.common.logger import logger
 from app.common.signals import signalBus
-from app.common.util import getPortTokenServerByPid, getTasklistPath, getLolClientPid
+from app.common.util import getPortTokenServerByPid, lolProcesses
 from app.lol.exceptions import *
 
 requests.packages.urllib3.disable_warnings()
@@ -237,10 +237,9 @@ class LolClientConnector(QObject):
         '''
         只是为了 debug 的时候省事罢了
         '''
-        path = getTasklistPath()
-        pid = getLolClientPid(path)
-
-        await self.start(pid)
+        clients, _ = lolProcesses()
+        if clients:
+            await self.start(clients[0])
 
     async def start(self, pid):
         self.pid = pid

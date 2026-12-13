@@ -1,10 +1,6 @@
 TierListWidget {
-    border: 1px solid rgb(60, 60, 60);
+    border: 1px solid #39474f;
     border-radius: 6px;
-    background-color: rgba(255, 255, 255, 0.051);
-}
-
-TierListWidget {
     background-color: transparent;
 }
 
@@ -35,13 +31,27 @@ ListItem {
     background-color: transparent;
 }
 
+ListItem QLabel,
 #countersLabel,
 #counterLabel,
 #championLabel {
-    color: white;
+    color: #e2eff3;
     font: 14px 'Microsoft YaHei', 'Segoe UI';
     padding: 0;
 }
+
+ListTitleBar QLabel, #countersLabel, #counterLabel, #championLabel {
+    color: #b4c8d0;
+    font: 13px "Microsoft YaHei UI";
+}
+#rankingWinRate { font-weight: 600; }
+
+#grade0 { color: #d3adff; font-weight: 600; font-size: 13px; }
+#grade1 { color: #87c4ff; font-weight: 600; font-size: 13px; }
+#grade2 { color: #65d8c4; font-weight: 600; font-size: 13px; }
+#grade3 { color: #f1c080; font-weight: 600; font-size: 13px; }
+#grade4 { color: #bac8d7; font-weight: 600; font-size: 13px; }
+#grade5 { color: #e1ba99; font-weight: 600; font-size: 13px; }
 
 #favoriteButton {
     background: transparent;

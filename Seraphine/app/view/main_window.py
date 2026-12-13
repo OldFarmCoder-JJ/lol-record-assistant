@@ -1,9 +1,7 @@
-import os
 import sys
 import traceback
 import time
 import copy
-import win32api
 from pathlib import Path
 
 import pyperclip
@@ -11,12 +9,12 @@ import pyperclip
 import asyncio
 from aiohttp.client_exceptions import ClientConnectorError
 from qasync import asyncClose, asyncSlot
-from PyQt5.QtCore import Qt, pyqtSignal, QSize, QTimer
+from PyQt5.QtCore import Qt, pyqtSignal, QSize, QEasingCurve
 from PyQt5.QtGui import QIcon, QImage, QCursor
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
 from app.common.qfluentwidgets import (NavigationItemPosition, InfoBar, InfoBarPosition, Action,
-                                       FluentWindow, SplashScreen, MessageBox, SmoothScrollArea,
+                                       FluentWindow, MessageBox, SmoothScrollArea,
                                        ToolTipFilter, FluentIcon, ToolTipPosition, FluentWindowBase)
 
 from app.view.start_interface import StartInterface
@@ -26,17 +24,16 @@ from app.view.search_interface import SearchInterface
 from app.view.game_info_interface import GameInfoInterface
 from app.view.auxiliary_interface import AuxiliaryInterface
 from app.view.opgg_window import OpggWindow
-from app.common.util import (github, getLolClientPid, getTasklistPath,
-                             getLolClientPidSlowly, getLoLPathByRegistry)
+from app.common.util import github, lolProcesses, getLoLPathByRegistry
 from app.components.avatar_widget import NavigationAvatarWidget
 from app.components.temp_system_tray_menu import TmpSystemTrayMenu
 from app.common.icons import Icon
+from app.common.qt_runtime import animations_enabled
 from app.common.config import cfg, VERSION, BETA
 from app.common.logger import logger
 from app.common.signals import signalBus
 from app.components.message_box import (UpdateMessageBox, NoticeMessageBox,
-                                        WaitingForLolMessageBox, ExceptionMessageBox,
-                                        ChangeDpiMessageBox)
+                                        ExceptionMessageBox)
 from app.lol.exceptions import (SummonerGamesNotFound, RetryMaximumAttempts,
                                 SummonerNotFound, SummonerNotInGame, SummonerRankInfoNotFound)
 from app.lol.listener import (LolProcessExistenceListener, StoppableThread)
@@ -90,13 +87,10 @@ class MainWindow(FluentWindow):
         self.checkNoticeThread = StoppableThread(
             target=lambda: self.checkNotice(False), parent=self)
 
-        logger.critical("Seraphine listerners started", TAG)
-
         self.currentSummoner = None
 
         self.isGaming = False
         self.isTrayExit = False
-        self.tasklistEnabled = True
         self.championSelection = ChampionSelection()
 
         self.lastTipsTime = time.time()
@@ -105,16 +99,13 @@ class MainWindow(FluentWindow):
         self.__initInterface()
         self.__initNavigation()
         self.__conncetSignalToSlot()
-        self.__initListener()
-        self.__autoStartLolClient()
-
-        self.splashScreen.finish()
-
         self.opggWindow = OpggWindow()
-
+        self.__autoStartLolClient()
+        self.__initListener()
         logger.critical("Seraphine initialized", TAG)
 
-        self.__silentStart()
+        if not cfg.get(cfg.enableSilent) or not QSystemTrayIcon.isSystemTrayAvailable():
+            self.show()
 
     def __initConfig(self):
         folder = cfg.get(cfg.lolFolder)
@@ -151,18 +142,16 @@ class MainWindow(FluentWindow):
         self.navigationInterface.addSeparator(NavigationItemPosition.TOP)
 
         self.addSubInterface(
-            self.startInterface, Icon.HOME, self.tr("Start"), pos)
+            self.startInterface, Icon.HOME, "对局大厅", pos)
         self.addSubInterface(
             self.careerInterface, Icon.PERSON, self.tr("Career"), pos)
         self.addSubInterface(
-            self.searchInterface, Icon.SEARCH, self.tr("Search 👀"), pos)
+            self.searchInterface, Icon.SEARCH, "查玩家战绩", pos)
         self.addSubInterface(
             self.gameInfoInterface, Icon.GAME, self.tr("Game Information"), pos)
         self.addSubInterface(
             self.auxiliaryFuncInterface, Icon.WRENCH,
             self.tr("Auxiliary Functions"), pos)
-
-        pos = NavigationItemPosition.BOTTOM
 
         self.navigationInterface.addItem(
             routeKey='Opgg',
@@ -174,6 +163,7 @@ class MainWindow(FluentWindow):
             tooltip="英雄排行、出装攻略、选人推荐与战绩复盘"
         )
 
+        pos = NavigationItemPosition.BOTTOM
         self.navigationInterface.addItem(
             routeKey='Fix',
             icon=Icon.ARROWCIRCLE,
@@ -213,12 +203,16 @@ class MainWindow(FluentWindow):
         )
 
         # set the maximum width
-        self.navigationInterface.setExpandWidth(250)
-        self.navigationInterface.setMinimumExpandWidth(1321)
+        self.navigationInterface.setExpandWidth(180)
+        self.navigationInterface.setMinimumExpandWidth(1134)
 
     def __conncetSignalToSlot(self):
+        self.startInterface.searchRequested.connect(self.__switchToSearchInterface)
+        self.startInterface.careerRequested.connect(
+            lambda: self.currentSummoner and self.__switchToCareerInterface(self.currentSummoner['puuid']))
+        self.startInterface.tacticsRequested.connect(self.showOpggWindow)
+        self.startInterface.settingsRequested.connect(self.settingInterface.lolFolderCard.button.click)
         # From listener:
-        signalBus.tasklistNotFound.connect(self.__showWaitingMessageBox)
         signalBus.lolClientStarted.connect(self.__onLolClientStarted)
         signalBus.lolClientEnded.connect(self.__onLolClientEnded)
         signalBus.lolClientChanged.connect(self.__onLolClientChanged)
@@ -286,16 +280,8 @@ class MainWindow(FluentWindow):
 
         self.setMicaEffectEnabled(cfg.get(cfg.micaEnabled))
 
-        self.splashScreen = SplashScreen(self.windowIcon(), self)
-        self.splashScreen.setIconSize(QSize(106, 106))
-        self.splashScreen.raise_()
-
         self.move(area.x() + (area.width() - self.width()) // 2,
                   area.y() + (area.height() - self.height()) // 2)
-
-        self.show()
-
-        QApplication.processEvents()
 
         self.oldHook = sys.excepthook
         sys.excepthook = self.exceptHook
@@ -358,8 +344,10 @@ class MainWindow(FluentWindow):
 
         try:
             releasesInfo = github.checkUpdate()
-        except Exception:
-            self.checkUpdateFailed.emit()
+        except Exception as error:
+            logger.warning(f'Update check failed: {error}', TAG)
+            if self._manualUpdateCheck:
+                self.checkUpdateFailed.emit()
             return
 
         if releasesInfo:
@@ -372,8 +360,10 @@ class MainWindow(FluentWindow):
             noticeInfo = github.getNotice()
             sha = noticeInfo['sha']
             content = noticeInfo['content']
-        except:
-            self.fetchNoticeFailed.emit()
+        except Exception as error:
+            logger.warning(f'Notice check failed: {error}', TAG)
+            if triggerByUser:
+                self.fetchNoticeFailed.emit()
             return
 
         # 如果是开启软件时，并且该公告曾经已经展示过，就直接 return 了
@@ -412,15 +402,6 @@ class MainWindow(FluentWindow):
     def __onShowNoticeMessageBox(self, msg):
         msgBox = NoticeMessageBox(msg, self.window())
         msgBox.exec()
-
-    def __showWaitingMessageBox(self):
-        self.tasklistEnabled = False
-
-        msgBox = WaitingForLolMessageBox(self.window())
-
-        if not msgBox.exec():
-            signalBus.terminateListeners.emit()
-            sys.exit()
 
     def __showNeedAdminMessageBox(self):
         msgBox = MessageBox(self.tr("Get cmdline error"), self.tr(
@@ -490,9 +471,15 @@ class MainWindow(FluentWindow):
 
     def __initListener(self):
         self.processListener.start()
-        self.__startUpdateCheck(manual=False)
-        self.checkNoticeThread.start()
-        # self.minimizeThread.start()  # 该功能不再支持 -- By Hpero4
+        self._pendingChecks = True
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Silent startup should never open a modal notice over the desktop.
+        if getattr(self, '_pendingChecks', False):
+            self._pendingChecks = False
+            self.__startUpdateCheck(manual=False)
+            self.checkNoticeThread.start()
 
     async def __changeCareerToCurrentSummoner(self):
         summoner = await connector.getCurrentSummoner()
@@ -512,13 +499,10 @@ class MainWindow(FluentWindow):
             return
 
         await opgg.start()
-        self.checkAndSwitchTo(self.careerInterface)
         self.isClientProcessRunning = True
 
         await self.__changeCareerToCurrentSummoner()
         await self.__updateAvatarIconName()
-
-        self.startInterface.hideLoadingPage()
 
         folder, status = await asyncio.gather(connector.getInstallFolder(),
                                               connector.getGameStatus())
@@ -563,6 +547,9 @@ class MainWindow(FluentWindow):
         # ---- 240413 ---- By Hpero4
 
         self.__unlockInterface()
+        if self.currentSummoner:
+            name = self.currentSummoner.get("gameName") or self.currentSummoner.get("displayName")
+            self.startInterface.hideLoadingPage(name)
         await asyncio.gather(championsInit, aramInitT)
         await self.__onGameStatusChanged(status)
 
@@ -578,11 +565,7 @@ class MainWindow(FluentWindow):
             # 捕获到该异常时不抛出, 等待下一个 emit
             await connector.close()
 
-            if self.processListener.isRunning():
-                self.processListener.runningPid = 0
-            else:
-                signalBus.tasklistNotFound.emit()
-
+            self.processListener.runningPid = 0
             return False
 
     @asyncSlot(int)
@@ -682,54 +665,30 @@ class MainWindow(FluentWindow):
         if not cfg.get(cfg.enableStartLolWithApp):
             return
 
-        if self.tasklistEnabled:
-            path = getTasklistPath()
-            pid = getLolClientPid(path)
-        else:
-            pid = getLolClientPidSlowly()
-
-        if pid == 0:
-            self.__startLolClient()
-
-    def __startLolClient(self):
-        for clientName in ("client.exe", "LeagueClient.exe"):
-            path = f'{cfg.get(cfg.lolFolder)[0]}/{clientName}'
-            if os.path.exists(path):
-                os.popen(f'"{path}"')
-                self.__showStartLolSuccessInfo()
-                break
-        else:
-            self.__showLolClientPathErrorInfo()
+        try:
+            clients, _ = lolProcesses()
+        except OSError as error:
+            logger.warning(f'Could not check for an existing client: {error}', TAG)
+            return
+        if not clients:
+            self.startInterface.launchClient()
 
     def __onAvatarWidgetClicked(self):
         if not self.isClientProcessRunning:
-            self.__startLolClient()
+            self.startInterface.launchClient()
         else:
             self.careerInterface.backToMeButton.clicked.emit()
             self.checkAndSwitchTo(self.careerInterface)
 
-    def __showStartLolSuccessInfo(self):
-        InfoBar.success(
-            title=self.tr("Start LOL successfully"),
-            orient=Qt.Vertical,
-            content="",
-            isClosable=True,
-            position=InfoBarPosition.BOTTOM_RIGHT,
-            duration=5000,
-            parent=self,
-        )
-
-    def __showLolClientPathErrorInfo(self):
-        InfoBar.error(
-            title=self.tr("Invalid path"),
-            content=self.tr(
-                "Please set the correct directory of the LOL client in the setting page"),
-            orient=Qt.Vertical,
-            isClosable=True,
-            position=InfoBarPosition.BOTTOM_RIGHT,
-            duration=5000,
-            parent=self,
-        )
+    def switchTo(self, interface):
+        # Keep Fluent navigation history, with a shorter, shallower transition.
+        view = self.stackedWidget.view
+        index = view.indexOf(interface)
+        if index < 0 or index == view.currentIndex():
+            return
+        motion = animations_enabled() and self.isVisible()
+        view.aniInfos[index].deltaY = 10 if motion else 0
+        view.setCurrentIndex(index, duration=160 if motion else 0, easingCurve=QEasingCurve.OutCubic)
 
     def checkAndSwitchTo(self, interface):
         index = self.stackedWidget.indexOf(interface)
@@ -779,12 +738,6 @@ class MainWindow(FluentWindow):
         else:
             a0.ignore()
             self.hide()
-
-    def __silentStart(self):
-        if not cfg.get(cfg.enableSilent):
-            return
-
-        QTimer.singleShot(0, self.hide)
 
     @asyncSlot(str)
     async def __switchToSearchInterface(self, name):
@@ -1002,25 +955,6 @@ class MainWindow(FluentWindow):
     async def __onGameEnd(self):
         if not cfg.get(cfg.enableReserveGameinfo):
             self.gameInfoInterface.clear()
-
-    def __checkWindowSize(self):
-        if (dpi := self.devicePixelRatioF()) == 1.0:
-            return
-
-        w, h = win32api.GetSystemMetrics(0), win32api.GetSystemMetrics(1)
-        size: QSize = self.size() * dpi
-
-        if size.width() < w and size.height() < h:
-            return
-
-        for scale in [2.0, 1.75, 1.5, 1.25, 1]:
-            if scale * self.width() < w and scale * self.height() < h:
-                cfg.set(cfg.dpiScale, scale)
-                break
-
-        self.splashScreen.finish()
-        msg = ChangeDpiMessageBox(self.window())
-        msg.exec()
 
     @asyncSlot(str)
     async def __onCareerGameClicked(self, gameId):

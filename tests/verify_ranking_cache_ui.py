@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-cache-ui-')
 sys.path.insert(0, str(ROOT / 'Seraphine'))
 os.chdir(ROOT / 'Seraphine')
@@ -132,7 +132,7 @@ async def verify():
     online, generation, malformed = True, 'broken-payload', True
     await load(first)
     assert shown(first, 'cn-MID-first') and first.versionLabel.text() == original_version
-    assert first.tierInterface.tierList.scrollLayout.count() > 0
+    assert first.tierInterface.tierList.scrollArea.model().rowCount() > 0
     cache_key = first.rankingCache.make_key('ranked', 'cn', 'all', 'MID')
     assert first.rankingCache.get(cache_key)['payload']['version'] == 'cn-MID-first'
     malformed = False

@@ -52,14 +52,14 @@ GameInfoBar>QLabel {
 }
 
 QLabel#matchDay {
-    border-left: 3px solid #4d5f92;
-    color: #4d5f92;
+    border-left: 3px solid #166e71;
+    color: #166e71;
     font: bold 13px 'Segoe UI', 'Microsoft YaHei';
     margin-top: 6px;
 }
 
 QLabel#matchCaption {
-    color: #515968;
+    color: #526977;
     font: 12px 'Segoe UI', 'Microsoft YaHei';
 }
 

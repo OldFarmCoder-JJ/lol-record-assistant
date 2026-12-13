@@ -8,9 +8,9 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-hero-pool-ui-')
-sys.path.insert(0, str(ROOT / 'Seraphine'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 os.chdir(ROOT / 'Seraphine')
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
@@ -24,6 +24,7 @@ from app.lol.champion_preferences import ChampionPreferences
 from app.lol.connector import connector
 from app.lol.opgg import opgg
 from app.view.opgg_window import OpggWindow
+from tools.ranking_ui_checks import row_editor, row_editors
 
 
 async def verify():
@@ -81,11 +82,12 @@ async def verify():
     assert ranking.preferences.account == stats.puuid == 'first'
     assert ranking.preferences.summary(11)['games'] == 1
     assert ranking.preferences.summary(64, True)['games'] == 1
-    by_id = {item.championId: item for item in ranking.items}
-    assert by_id[11].championIcon.recent and not by_id[64].championIcon.recent
-    assert by_id[59].counterIcons[0].recent
-    QTest.mouseClick(by_id[11].favoriteButton, Qt.LeftButton)
-    assert by_id[11].favorite and by_id[59].counterIcons[0].favorite
+    assert row_editor(ranking, 0).counterIcons[0].recent
+    assert row_editor(ranking, heroes.index(11)).championIcon.recent
+    assert not row_editor(ranking, heroes.index(64)).championIcon.recent
+    selected = row_editor(ranking, heroes.index(11))
+    QTest.mouseClick(selected.favoriteButton, Qt.LeftButton)
+    assert selected.favorite and row_editor(ranking, 0).counterIcons[0].favorite
     assert [item.championId for item in ranking.items] == heroes
     assert window.tierInterface.height() == original_height
 
@@ -93,7 +95,7 @@ async def verify():
     assert ranking.preferences.account == stats.puuid == 'second'
     assert ranking.preferences.favorites == {19}
     assert ranking.preferences.summary(19)['games'] == 1 and not ranking.preferences.summary(11)
-    assert not any(item.championIcon.recent for item in ranking.items if item.championId != 19)
+    assert not any(row_editor(ranking, i).championIcon.recent for i, item in enumerate(ranking.items) if item.championId != 19)
     signalBus.currentSummonerProfileChanged.emit(dict(puuid='first'))
     assert ranking.preferences.favorites == {11} and ranking.preferences.summary(11)
 
@@ -111,7 +113,7 @@ async def verify():
     # Return to the first account for realistic full-window markers in both ranking modes.
     signalBus.currentSummonerProfileChanged.emit(dict(puuid='first'))
     ranking.setOpponents([11])
-    assert ranking.items[0].championId == 11 and ranking.items[0].numberLabel.text() == '49'
+    assert ranking.items[0].championId == 11 and row_editor(ranking, 0).numberLabel.text() == '49'
     for mode in ('ranked', 'aram_mayhem'):
         window.setAutoRefreshEnabled(False)
         window.modeComboBox.setCurrentIndex(window.modeComboBox.findData(mode))
@@ -126,7 +128,8 @@ async def verify():
             setTheme(theme, save=False)
             await asyncio.sleep(.15)
             assert window.width() == 640 and window.tierInterface.height() > 620
-            for item in ranking.items[:3]:
+            for i in range(3):
+                item = row_editor(ranking, i)
                 assert item.championIcon.geometry().right() < item.nameWidget.geometry().left()
                 assert item.favoriteButton.parent() is item
                 assert item.favoriteButton.geometry().right() < item.championIcon.geometry().left()
@@ -136,7 +139,7 @@ async def verify():
     signalBus.lolClientEnded.emit()
     assert stats.puuid == '' and ranking.preferences.account == ''
     assert not ranking.preferences.favorites and not ranking.preferences.summary(11)
-    assert not any(item.championIcon.recent or item.favorite or item.favoriteButton.isEnabled() for item in ranking.items)
+    assert not any(item.championIcon.recent or item.favorite or item.favoriteButton.isEnabled() for item in row_editors(ranking))
     window.hextechLive.stop()
     if stats.iconTasks:
         await asyncio.gather(*list(stats.iconTasks.values()))

@@ -8,9 +8,9 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 os.environ['APPDATA'] = tempfile.mkdtemp(prefix='Seraphine-counter-navigation-')
-sys.path.insert(0, str(ROOT / 'Seraphine'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'Seraphine')]
 os.chdir(ROOT / 'Seraphine')
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
@@ -24,6 +24,7 @@ from app.common.signals import signalBus
 from app.lol.connector import connector
 from app.lol.draft_availability import DraftAvailability
 from app.view.opgg_window import OpggWindow
+from tools.ranking_ui_checks import row_editor
 
 
 def draft():
@@ -68,7 +69,7 @@ async def verify():
     window.setCurrentInterface(window.tierInterface)
     window.show()
     await asyncio.sleep(.05)
-    item = ranking.items[0]
+    item = row_editor(ranking, 0)
     requests = []
     # This test observes the real global navigation signal, without triggering
     # online guide reads. Other tests cover mode/lane guide resolution.
@@ -110,9 +111,9 @@ async def verify():
             assert item.favoriteButton.geometry().right() < item.championIcon.geometry().left()
             window.grab().save(str(ROOT / f'counter-navigation-{suffix}.png'))
         ranking.updateList([dict(rows[0], mayhem=True)])
-        assert all(c.draftStatus == '' for c in ranking.items[0].counterIcons)
+        assert all(c.draftStatus == '' for c in row_editor(ranking, 0).counterIcons)
         ranking.updateList(rows)
-        assert ranking.items[0].counterIcons[0].draftStatus == 'banned', 'Reused rows restore current status'
+        assert row_editor(ranking, 0).counterIcons[0].draftStatus == 'banned', 'Reused rows restore current status'
 
         # Optional endpoint reads are coalesced, keep explicit bans/picks on
         # failures, and cannot resurrect old status after leave/reconnect.
