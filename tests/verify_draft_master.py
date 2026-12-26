@@ -12,6 +12,7 @@ sys.path.insert(0, os.getcwd())
 from app.common.qt_runtime import configure_platform_plugins
 configure_platform_plugins()
 from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import QEvent, Qt
 from app.lol.connector import connector
 from app.lol.draft_availability import DraftAvailability
 from app.view.opgg_window import OpggWindow
@@ -19,6 +20,7 @@ from app.view.draft_board import PICK_ROLE
 
 app = QApplication([])
 window = OpggWindow()
+window.setAttribute(Qt.WA_DontShowOnScreen)
 window.hextechLive.timer.stop()
 window.followCheck.setChecked(False)
 window.setAutoRefreshEnabled(False)
@@ -199,4 +201,7 @@ assert opened[-1] == (89, 'ranked', 'SUPPORT')
 window.onGameStatus('Lobby')
 assert window.ownGuide.isHidden()
 window.stop()
+window.hide()
+window.deleteLater()
+app.sendPostedEvents(None, QEvent.DeferredDelete)
 print('PASS draft master: locked teams, rankings, bans, pickable, familiarity, lifecycle and mode')

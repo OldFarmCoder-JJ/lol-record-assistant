@@ -147,17 +147,19 @@ async def verify():
         stats.viewTabs.widget('recent').click()
         stats.recentLimitCombo.setCurrentIndex(stats.recentLimitCombo.findData(100))
         gate = asyncio.Future()
+        started = asyncio.Event()
         requested = []
         class Delayed:
             def cached(self, puuid): return dict(records=[])
             async def refresh(self, puuid, **kwargs):
                 requested.append((puuid, kwargs))
+                started.set()
                 return await gate
         stats.service = Delayed()
         async def profile(): return dict(puuid='first')
         connector.getCurrentSummoner = profile
         stats.requestRefresh()
-        await asyncio.sleep(.03)
+        await asyncio.wait_for(started.wait(), timeout=3)
         assert requested == [('first', {'queues': (420, 440), 'target': 100})]
         stats.setAccount(dict(puuid='second'))
         gate.set_result(data)
@@ -169,6 +171,8 @@ async def verify():
         window.stop()
         await asyncio.gather(*list(stats.iconTasks.values()), return_exceptions=True)
         window.hide()
+        window.deleteLater()
+        await asyncio.sleep(.02)
 
 
 app = QApplication([])

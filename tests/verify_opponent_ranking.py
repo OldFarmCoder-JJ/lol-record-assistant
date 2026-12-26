@@ -167,8 +167,10 @@ async def verify():
     await window._OpggWindow__loadCurrentBP.__wrapped__(window)
     assert ranking.items[0].championId == 11 and ranking.items[0].opponent
     connector.lcuSess = None
-    window.hextechLive.stop()
+    window.stop()
     window.hide()
+    window.deleteLater()
+    await asyncio.sleep(.02)
     print('PASS: 51-row ranking, confirmed enemy pinning, true ranks, repeated-event scroll, source/lane changes,')
     print('counter names, light/dark layout, unchanged Mayhem sorting, lifecycle clearing and late-open snapshot.')
 

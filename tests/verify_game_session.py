@@ -64,6 +64,11 @@ async def verify():
             draft.onChampSelect(dict(gameId=1, myTeam=[]))
             assert draft.currentDraftSession is None
         assert window._reconnectTask is None
+        window._MainWindow__onGameStart.assert_not_awaited()
+        window.showNormal()
+        await asyncio.sleep(.03)
+        signalBus.gameStatusChanged.emit('InProgress')
+        await asyncio.sleep(.02)
         window._MainWindow__onGameStart.assert_awaited_once()
         check.assert_not_called()
         activate.assert_not_called()
@@ -106,6 +111,13 @@ async def verify():
     signalBus.gameStatusChanged.emit('WaitingForStats')
     await asyncio.sleep(.02)
     assert not focus.isActive() and not window.canUpdate()
+    assert window._gameLoad is None
+    window.hide()
+    cfg.set(cfg.enableReserveGameinfo, True)
+    signalBus.gameStatusChanged.emit('InProgress')
+    await asyncio.sleep(.03)
+    assert window._MainWindow__onGameStart.await_count == 2
+    assert not window.isVisible()
     signalBus.gameStatusChanged.emit('EndOfGame')
     await asyncio.sleep(.02)
     assert draft.hextechLive.timer.interval() == 2000
@@ -121,7 +133,7 @@ async def verify():
     draft.hide()
     window.hide()
     window.trayIcon.hide()
-    print(f'PASS: no reactivation, one game load, no update or DPI helper, focus log, '
+    print(f'PASS: deferred and opt-in game loads, no reactivation, no update or DPI helper, focus log, '
           f'{len(rings)} progress rings, next draft restored')
 
 

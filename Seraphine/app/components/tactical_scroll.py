@@ -1,9 +1,21 @@
 """Vertical wheel handling for the tactical center's Fluent scroll areas."""
 from collections import deque
+from math import isfinite
 from time import perf_counter
 
 from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
 from app.common.qt_runtime import animations_enabled
+
+
+def frame_interval(screen):
+    """Qt timers take whole milliseconds. Bound work for virtual displays."""
+    try:
+        hz = screen.refreshRate() if screen is not None else 60
+    except RuntimeError:  # Monitor removed between screen() and refreshRate().
+        hz = 60
+    if not hz or not isfinite(hz) or hz < 1:
+        hz = 60
+    return max(3, min(33, round(1000 / hz)))
 
 
 class TacticalScroll(QObject):
@@ -71,11 +83,13 @@ class TacticalScroll(QObject):
             # gradually, without restarting the motion of earlier notches.
             self._steps.append((perf_counter(), target - base))
             self._target = target
+            interval = frame_interval(self.parent().screen())
             if not self.timer.isActive():
                 self._position = current
-                screen = self.parent().screen()
-                hz = screen.refreshRate() if screen else 60
-                self.timer.start(round(1000 / max(60, min(200, hz))))
+                self.timer.start(interval)
+            elif self.timer.interval() != interval:
+                # The window can cross monitors during a continuous gesture.
+                self.timer.setInterval(interval)
         event.accept()
         return True
 

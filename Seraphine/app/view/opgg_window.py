@@ -1,5 +1,4 @@
 import sys
-import win32api
 import traceback
 import asyncio
 import time
@@ -9,7 +8,7 @@ from pathlib import Path
 
 from qasync import asyncSlot, asyncClose
 from PyQt5.QtGui import QColor, QPainter, QIcon, QShowEvent
-from PyQt5.QtCore import Qt, pyqtSignal, QRect, QEvent, QSignalBlocker
+from PyQt5.QtCore import Qt, pyqtSignal, QEvent, QSignalBlocker
 from PyQt5.QtWidgets import (QHBoxLayout, QStackedWidget, QWidget, QLabel,
                              QFrame, QVBoxLayout, QSizePolicy,
                              QApplication, QListWidgetItem)
@@ -35,6 +34,7 @@ from app.common.config import qconfig, cfg, LOCAL_PATH, VERSION
 from app.common.style_sheet import StyleSheet
 from app.common.signals import signalBus
 from app.common.util import getLolClientWindowPos
+from app.common.display import client_screen, tactical_rect
 from app.common.qfluentwidgets import (FramelessWindow, isDarkTheme, BackgroundAnimationWidget,
                                        FluentTitleBar,  ComboBox, BodyLabel, Pivot,
                                        IndeterminateProgressRing, PushButton, SearchLineEdit,
@@ -740,12 +740,8 @@ class OpggWindow(OpggWindowBase):
             pass  # Optional endpoint: bans/picks stay visible, ownership stays unknown.
 
     def __initWindow(self):
-        desktop = QApplication.desktop().availableGeometry()
-        # Don't let the fixed size exceed the actual screen (e.g. 1366x768
-        # laptops have ~728px of usable height) -- same issue fixed for the
-        # main window.
-        self.setFixedSize(min(640, desktop.width()),
-                          min(826, desktop.height()))
+        self._screenHandle = None
+        self.setFixedSize(tactical_rect(self.screen().availableGeometry()).size())
         self.setWindowIcon(QIcon("app/resource/images/tactics.png"))
         self.setWindowTitle("英雄排行与攻略")
 
@@ -1449,9 +1445,6 @@ class OpggWindow(OpggWindowBase):
         self.versionLabel.setText(text)
 
     def __configureMode(self, mode, region):
-        desktop = QApplication.desktop().availableGeometry()
-        width = 640
-        self.setFixedSize(min(width, desktop.width()), min(826, desktop.height()))
         self.positionComboBox.setToolTip('选择分路查看英雄排行与攻略')
         self.__configureFilterVisibility()
 
@@ -1551,35 +1544,25 @@ class OpggWindow(OpggWindowBase):
         """在显示的时候，自动显示在客户端正右侧"""
         self.__loadCurrentBP()
 
-        size: QSize = self.size()
-        pos = getLolClientWindowPos()
-
-        if not pos:
-            self.__moveRightCenter()
-            return super().showEvent(a0)
-
-        # 别问为什么要这么算，我也不知道，反正它能跑
-        dpi = self.devicePixelRatioF()
-        x = pos.right()
-        y = pos.center().y() - size.height() * dpi / 2
-        rect = QRect(int(x / dpi), int(y / dpi), size.width(), size.height())
-
-        # 如果超出右边界，则直接 return 了
-        screenWidth = win32api.GetSystemMetrics(0)
-        if (rect.left() + size.width()) * dpi > screenWidth:
-            self.__moveRightCenter()
-            return super().showEvent(a0)
-
+        screen, client = client_screen(getLolClientWindowPos(), QApplication.screens(),
+                                       self.screen() or QApplication.primaryScreen())
+        rect = tactical_rect(screen.availableGeometry(), client)
+        self.setFixedSize(rect.size())
         self.setGeometry(rect)
+        handle = self.windowHandle()
+        if handle is not None and handle is not self._screenHandle:
+            self._screenHandle = handle
+            handle.screenChanged.connect(self._fitScreen)
+        self._fitScreen(screen)
         return super().showEvent(a0)
 
-    def __moveRightCenter(self):
-        """
-        将窗口移动到屏幕最右侧的中心
-        """
-        desktop = QApplication.desktop().availableGeometry()
-        w, h = desktop.width(), desktop.height()
-        self.move(w - self.width(), h // 2 - self.height() // 2)
+    def _fitScreen(self, screen):
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        self.setFixedSize(tactical_rect(area).size())
+        if self._shownPicks:
+            self.masterList.fitRows(self._shownPicks, area.height())
 
     def setHomeInterfaceEnabled(self, enabeld):
         interface = self.homeInterface if enabeld else self.tierInterface

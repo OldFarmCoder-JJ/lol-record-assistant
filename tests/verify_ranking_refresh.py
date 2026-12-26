@@ -186,6 +186,8 @@ async def verify():
     window.stop()
     await asyncio.gather(*list(window._loadTasks), return_exceptions=True)
     window.hide()
+    window.deleteLater()
+    await asyncio.sleep(.02)
     print('PASS: actual mode switches from ranking/build/personal, home initialization, slow old replies/errors,')
     print('automatic MID/JUNGLE refresh, repeated-event deduplication, A-B-A responses and return from Mayhem.')
 

@@ -8,7 +8,7 @@ import pyperclip
 import asyncio
 from aiohttp.client_exceptions import ClientConnectorError
 from qasync import asyncClose, asyncSlot
-from PyQt5.QtCore import Qt, pyqtSignal, QSize, QEasingCurve
+from PyQt5.QtCore import Qt, pyqtSignal, QSize, QEasingCurve, QEvent
 from PyQt5.QtGui import QIcon, QImage, QCursor
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
@@ -486,6 +486,22 @@ class MainWindow(FluentWindow):
     def showEvent(self, event):
         super().showEvent(event)
         self.__runPendingChecks()
+        self.__requestGameDetails()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange and not self.isMinimized():
+            self.__requestGameDetails()
+
+    def __requestGameDetails(self):
+        # Don't fetch and build ten players' cards behind a fullscreen game.
+        # A tray restore, or opting into saved game details, still loads them.
+        if (getattr(self, '_phase', None) not in ('GameStart', 'InProgress')
+                or self._gameLoad is not None or not self.currentSummoner):
+            return
+        if (self.isMinimized() or not self.isVisible()) and not cfg.get(cfg.enableReserveGameinfo):
+            return
+        self._gameLoad = asyncio.create_task(self.__loadGameOnce())
 
     def canUpdate(self):
         return maintenanceAllowed(self._phase)
@@ -838,9 +854,7 @@ class MainWindow(FluentWindow):
             await self.__onChampionSelectBegin()
         elif status in ('GameStart', 'InProgress'):
             title = self.tr("Gaming")
-            # Both events can arrive while the same session GET is in flight.
-            if self._gameLoad is None and self.currentSummoner:
-                self._gameLoad = asyncio.create_task(self.__loadGameOnce())
+            self.__requestGameDetails()
         elif status in ('WaitingForStats', 'WaitingForStatus'):
             title = self.tr("Waiting for status")
         elif status == 'EndOfGame':
@@ -870,7 +884,8 @@ class MainWindow(FluentWindow):
         try:
             await self.__onGameStart()
         except Exception as error:
-            self._gameLoad = None
+            if self._gameLoad is asyncio.current_task():
+                self._gameLoad = None
             logger.exception('Could not load game details', error, TAG)
 
     async def __onMatchMade(self):
@@ -913,6 +928,8 @@ class MainWindow(FluentWindow):
 
         cSession, gSession = await asyncio.gather(connector.getChampSelectSession(),
                                                   connector.getGameflowSession())
+        if self._phase != 'ChampSelect':
+            return
 
         try:
             queueId = gSession['gameData']['queue']['id']
@@ -924,7 +941,8 @@ class MainWindow(FluentWindow):
 
         currentSummonerId = self.currentSummoner['summonerId']
         info = await parseAllyGameInfo(cSession, currentSummonerId, queueId, useSGP=True)
-        self.gameInfoInterface.updateAllySummoners(info)
+        if self._phase == 'ChampSelect':
+            self.gameInfoInterface.updateAllySummoners(info)
 
     # 英雄选择时，英雄改变 / 楼层改变时触发
     @asyncSlot(dict)
@@ -940,10 +958,14 @@ class MainWindow(FluentWindow):
         }
 
         for func in phase.get(data['timer']['phase'], []):
+            if self._phase in PLAYING:
+                return
             if await func(data, self.championSelection):
                 break
 
         # 更新头像
+        if self._phase in PLAYING:
+            return
         await self.gameInfoInterface.updateAllyIcon(data['myTeam'])
 
         # 更新楼层顺序

@@ -365,24 +365,14 @@ def getLolClientVersion():
 
 
 def getLolClientWindowPos() -> QRectF:
-    # Get the client window handle
-    hwnd = win32gui.FindWindow("RCLIENT", "League of Legends")
-
-    # If there is no client, return None directly
-    if not hwnd:
+    try:
+        hwnd = win32gui.FindWindow("RCLIENT", "League of Legends")
+        if not hwnd or win32gui.IsIconic(hwnd):
+            return None
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    except (win32gui.error, OSError):
+        # The client can disappear during the handoff to the game.
         return None
-
-    # Get the client window position
-    # struct RECT {
-    #     LONG left;
-    #     LONG top;
-    #     LONG right;
-    #     LONG bottom;
-    # }
-    rect = win32gui.GetWindowRect(hwnd)
-
-    # When the window is minimized, the aspect ratio is not 16:9, return None directly
-    if (rect[3] - rect[1]) / (rect[2] - rect[0]) != 0.5625:
+    if right <= left or bottom <= top:
         return None
-
-    return QRectF(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+    return QRectF(left, top, right - left, bottom - top)

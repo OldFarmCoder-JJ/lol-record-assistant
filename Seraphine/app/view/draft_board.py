@@ -4,7 +4,7 @@ from functools import lru_cache
 from PyQt5.QtCore import Qt, QRect, QRectF, QSize
 from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt5.QtSvg import QSvgWidget
-from PyQt5.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget,
+from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget,
                              QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from app.common.qfluentwidgets import isDarkTheme, qconfig
@@ -247,10 +247,11 @@ class DraftList(QListWidget):
             x += size
         return cells
 
-    def fitRows(self, picks):
+    def fitRows(self, picks, screen_height=None):
         self.dynamic = bool(picks and picks[0].explanation)
         self.jungle = bool(picks and isinstance(picks[0].metrics, JungleStats))
-        limit = 4 if QApplication.desktop().availableGeometry().height() >= 800 else 3
+        height = screen_height or self.screen().availableGeometry().height()
+        limit = 4 if height >= 800 else 3 if height >= 680 else 2
         head = 43 if self.jungle else 28
         self.setViewportMargins(0, head, 0, 0)
         self.setFixedHeight(head + min(limit, len(picks)) * self.rowHeight)
