@@ -54,19 +54,25 @@ def verify():
     cfg.set(cfg.enableSilent, silent)
     cfg.set(cfg.enableStartLolWithApp, False)
     cfg.set(cfg.lolFolder, [] if silent else ['C:/Mock/TCLS'])
+    class TestWindow(MainWindow):
+        def show(self):
+            self.setAttribute(Qt.WA_DontShowOnScreen)
+            super().show()
+
     with patch.object(QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True), \
+            patch('app.view.main_window.lolProcesses', return_value=([], False)), \
             patch.object(MainWindow, '_MainWindow__initListener'), \
             patch('app.view.start_interface.findWeGame', return_value=None), \
             patch('app.view.main_window.getLoLPathByRegistry', return_value=''):
-        window = MainWindow()
+        window = TestWindow()
     sys.excepthook = sys.__excepthook__
     window.opggWindow.hextechLive.stop()
     QTest.qWait(400)
-    assert events.shown == ([] if silent else ['MainWindow']), events.shown
+    assert events.shown == ([] if silent else ['TestWindow']), events.shown
     if silent:
         window.trayIcon.activated.emit(QSystemTrayIcon.DoubleClick)
         QTest.qWait(400)
-        assert events.shown == ['MainWindow'], events.shown
+        assert events.shown == ['TestWindow'], events.shown
     home = window.startInterface
     assert home.banner.scene.isValid() and not window.opggWindow.isVisible()
     assert home.directory.isVisible() == silent
@@ -102,7 +108,7 @@ def verify():
         window.switchTo(window.settingInterface)
         assert window.stackedWidget.currentWidget() == window.settingInterface
         window.switchTo(home)
-    assert events.shown == ['MainWindow'], events.shown
+    assert events.shown == ['TestWindow'], events.shown
     processes = [SimpleNamespace(pid=i, info={'name': name}) for i, name in enumerate(
         (None, 'leagueclientux.exe', 'LeagueClientUx', 'League of Legends.exe', 'LeagueClient.exe'))]
     with patch('psutil.process_iter', return_value=processes), \

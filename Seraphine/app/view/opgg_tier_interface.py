@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from PyQt5.QtWidgets import (QHBoxLayout, QWidget, QFrame, QVBoxLayout,
                              QSizePolicy, QLabel, QToolButton, QMenu, QListView, QStyledItemDelegate)
 from PyQt5.QtCore import Qt, pyqtSignal, QRectF, QAbstractListModel, QModelIndex, QSize
-from PyQt5.QtGui import QPainter, QColor, QPen
+from PyQt5.QtGui import QPainter, QColor, QPen, QPixmapCache
 
 from app.components.animation_frame import ColorAnimationFrame
 from app.components.tactical_scroll import TacticalScroll
@@ -12,7 +12,7 @@ from app.components.transparent_button import TransparentButton
 from app.components.champion_icon_widget import RoundIcon, RoundedLabel
 from app.common.signals import signalBus
 from app.common.style_sheet import StyleSheet
-from app.common.qfluentwidgets import SmoothScrollDelegate, setCustomStyleSheet
+from app.common.qfluentwidgets import SmoothScrollDelegate, isDarkTheme, setCustomStyleSheet
 from app.view.rift_analysis_widget import RiftAnalysisWidget, tier_pixmap
 from app.lol.hextech_live import champion_order
 from app.lol.champion_preferences import ChampionPreferences, preference_text
@@ -114,8 +114,8 @@ class RankingDelegate(QStyledItemDelegate):
 
     @staticmethod
     def layoutKey(info):
-        # Tier determines the card colors and badge, mode determines column widths.
-        return (info['tier'], info.get('source') == 'tencent-101',
+        # Only the national ranking uses a tier-specific styled text label.
+        return (info['tier'] if info.get('source') == 'tencent-101' else None,
                 bool(info.get('mayhem')), min(3, len(info.get('counters') or [])))
 
     def createEditor(self, parent, option, index):
@@ -179,10 +179,19 @@ class RankingView(QListView):
         self.setUniformItemSizes(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QListView.ScrollPerPixel)
+        # Let Qt move the backing-store pixels instead of repainting every
+        # visible card (and four portraits per card) on every scroll tick.
+        self.viewport().setAttribute(Qt.WA_OpaquePaintEvent)
         self.delegate = SmoothScrollDelegate(self)
         self.wheel = TacticalScroll(self, self.delegate)
         model.modelAboutToBeReset.connect(self.wheel.stop)
         self.setViewportMargins(GUTTER, 4, SCROLL_GUTTER, 4)
+
+    def paintEvent(self, event):
+        painter = QPainter(self.viewport())
+        painter.fillRect(event.rect(), QColor('#262b31' if isDarkTheme() else '#eff3f7'))
+        painter.end()
+        super().paintEvent(event)
 
     def syncRows(self):
         model = self.model()
@@ -672,8 +681,6 @@ class ListItem(ColorAnimationFrame):
     def __init__(self, number, info, parent: QWidget = None):
         super().__init__(type=f"tier{info['tier']}", parent=parent)
 
-        tierIcon = f"app/resource/images/icon-tier-{info['tier']}.svg"
-
         self.hBoxLayout = QHBoxLayout(self)
 
         self.numberLabel = QLabel(str(number))
@@ -713,9 +720,7 @@ class ListItem(ColorAnimationFrame):
             self.tierLabel.setAlignment(Qt.AlignCenter)
             self.tierLabel.setObjectName("grade" + str(info['tier']))
         else:
-            self.tierLabel = RoundedLabel(tierIcon, borderWidth=0, radius=0)
-            if self.tierLabel.pixmap().isNull():
-                self.tierLabel.setPixmap(tier_pixmap(info['tier']))
+            self.tierLabel = RoundedLabel(self._tierBadge(info['tier']), borderWidth=0, radius=0)
 
         # Parent these before changing visibility. A parentless visible QLabel
         # creates a separate native window for every row on first Mayhem load.
@@ -746,7 +751,21 @@ class ListItem(ColorAnimationFrame):
         self.__initWidget()
         self.__initLayout()
 
+    @staticmethod
+    def _tierBadge(tier):
+        key = f'seraphine-ranking-tier-{tier}'
+        badge = QPixmapCache.find(key)
+        if badge is None:
+            badge = tier_pixmap(tier)
+            QPixmapCache.insert(key, badge)
+        return badge
+
     def bindChampion(self, info):
+        if self.type != f"tier{info['tier']}":
+            self.setType(f"tier{info['tier']}")
+            self.backgroundColorAni.stop()
+            self.setBackgroundColor(self._normalBackgroundColor())
+            self.tierLabel.setPixmap(self._tierBadge(info['tier']))
         self.info = info
         self.championId = info['championId']
         self.name = info['name']
@@ -827,8 +846,9 @@ class ListItem(ColorAnimationFrame):
             self.favorite = state[0]
             self.favoriteButton.setEnabled(state[1])
             self.favoriteButton.setText('★' if self.favorite else '☆')
-            self.favoriteButton.setProperty('favorite', self.favorite)
-            self.favoriteButton.style().polish(self.favoriteButton)
+            if self.favoriteButton.property('favorite') != self.favorite:
+                self.favoriteButton.setProperty('favorite', self.favorite)
+                self.favoriteButton.style().polish(self.favoriteButton)
             self.favoriteButton.setAccessibleName(('取消收藏' if self.favorite else '收藏') + self.name)
             self.favoriteButton.setToolTip(('取消收藏 ' if self.favorite else '收藏 ') + self.name
                 if preferences.account else '连接客户端后可收藏；收藏按账号分别保存。')

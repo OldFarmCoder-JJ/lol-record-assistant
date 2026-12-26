@@ -26,9 +26,28 @@ def wheel(view, angle=0, pixels=0):
     return event.isAccepted()
 
 
-def exercise(view):
+def exercise(view, motion):
     bar = view.verticalScrollBar()
     assert bar.maximum() >= 1200
+    # Replay two overlapping notches without relying on the OS timer cadence.
+    with patch('app.components.tactical_scroll.animations_enabled', return_value=True), \
+            patch('app.components.tactical_scroll.perf_counter') as clock:
+        bar.setValue(0)
+        clock.return_value = 0.
+        assert wheel(view, -120)
+        positions = []
+        for ms in range(5, 76, 5):
+            clock.return_value = ms / 1000
+            motion._advance()
+            positions.append(bar.value())
+        assert positions[-1] == 60 and positions[0] <= 1
+        assert all(0 < y - x <= 7 for x, y in zip(positions, positions[1:]))
+        assert wheel(view, -120)
+        for ms, expected in [(80, 66), (150, 180), (260, 240)]:
+            clock.return_value = ms / 1000
+            motion._advance()
+            assert bar.value() == expected, (ms, bar.value())
+        assert not motion.timer.isActive()
     with patch('app.components.tactical_scroll.animations_enabled', return_value=False):
         bar.setValue(0)
         assert wheel(view, -120) and bar.value() == 120
@@ -90,7 +109,7 @@ app.processEvents()
 view = ranking.scrollArea
 initial = [view.indexWidget(view.model().index(i)) for i in sorted(view._openRows)]
 assert initial[0].favorite
-exercise(view)
+exercise(view, view.wheel)
 visible = [view.indexWidget(view.model().index(i)) for i in sorted(view._openRows)]
 assert set(initial) & set(visible), 'Same-layout scrollbar jumps should reuse the row widgets'
 for item in visible:
@@ -122,6 +141,7 @@ ranking.updateList([dict(row, mayhem=True, counters=[], pickRate=.1 if i % 2 els
 app.processEvents()
 app.removeEventFilter(watcher)
 assert not stray, 'Mayhem cells must never appear as temporary top-level windows'
+assert view.viewport().testAttribute(Qt.WA_OpaquePaintEvent)
 for i in (0, 1):
     editor = view.indexWidget(view.model().index(i))
     assert editor.pickRateLabel.isVisible()
@@ -131,6 +151,17 @@ for i in (0, 1):
         title = getattr(ranking.titleBar, 'rankLabel' if key == 'tierLabel' else key)
         assert abs(label.mapTo(ranking, label.rect().center()).x()
                    - title.mapTo(ranking, title.rect().center()).x()) <= 2
+ranking.updateList([dict(row, source='kr', tier=(i // 10) % 5) for i, row in enumerate(rows)])
+app.processEvents()
+for offset in (335, 550, 903, 2100, 0):
+    view.verticalScrollBar().setValue(offset)
+    app.processEvents()
+    for i in view._openRows:
+        editor = view.indexWidget(view.model().index(i))
+        level = (i // 10) % 5
+        assert editor.type == f'tier{level}' and editor.championId == i + 1
+        assert editor.tierLabel.pixmap().toImage() == editor._tierBadge(level).toImage()
+        assert editor.y() == 45 * i - offset
 ranking.hide()
 tier.analysis.show()
 table = tier.analysis.table
@@ -147,7 +178,7 @@ build.resize(640, 530)
 build.scrollWidget.setMinimumHeight(2600)
 build.show()
 app.processEvents()
-exercise(build.scrollArea)
+exercise(build.scrollArea, build.wheel)
 build.mayhemBuild.show()
 table = build.mayhemBuild.table
 table.setRowCount(100)

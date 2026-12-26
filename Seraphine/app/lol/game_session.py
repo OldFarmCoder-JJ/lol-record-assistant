@@ -45,11 +45,13 @@ class GameFocusLog(QTimer):
             hwnd = win32gui.GetForegroundWindow()
             if not hwnd:
                 return
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            if not pid or pid == self.pid:
+            # The foreground HWND can vanish between these two calls. A
+            # failed lookup may return a zero thread ID and a garbage PID.
+            thread_id, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if not thread_id or not pid or pid < 0 or pid > 0xffffffff or pid == self.pid:
                 return
             name = psutil.Process(pid).name()
-        except (win32gui.error, OSError, psutil.Error):
+        except (win32gui.error, OSError, psutil.Error, ValueError, OverflowError):
             return  # Transient windows can disappear between calls.
         self.pid = pid
         playing = name.casefold() == 'league of legends.exe'

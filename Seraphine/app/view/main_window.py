@@ -1067,6 +1067,14 @@ class MainWindow(FluentWindow):
 
         logger.error(f"Exception occurred:\n{content}", "Crash")
 
+        # A modal crash reporter starts a nested event loop and can take
+        # focus from the fullscreen game. Keep the traceback and exit quietly.
+        if getattr(self, '_phase', None) in PLAYING:
+            self.focusLog.setEnabled(False)
+            signalBus.terminateListeners.emit()
+            logger.error("Abnormal exit during play (dialog suppressed)", "Crash")
+            sys.exit(1)
+
         for call in connector.callStack:
             logger.error(call, "Crash")
 

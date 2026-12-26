@@ -79,14 +79,30 @@ async def verify():
     focus = window.focusLog
     assert focus.isActive()
     with patch('win32gui.GetForegroundWindow', return_value=1), \
-            patch('win32process.GetWindowThreadProcessId', side_effect=[(0, n) for n in [1, 1, 2, 3]]), \
-            patch('psutil.Process', side_effect=[Mock(**{'name.return_value': n}) for n in
-                ('League of Legends.exe', 'WindowsTerminal.exe', 'other.exe')]) as proc, \
+            patch('win32process.GetWindowThreadProcessId', side_effect=[
+                (12, 1), (12, 1), (0, 23), (1, -1618763744), (1, 0), (1, 2**32),
+                (12, 4), (12, 5), (12, 2), (12, 3)]) as lookup, \
+            patch('psutil.Process', side_effect=[Mock(**{'name.return_value': 'League of Legends.exe'}),
+                ValueError('invalid pid'), OverflowError(), Mock(**{'name.return_value': 'WindowsTerminal.exe'}),
+                Mock(**{'name.return_value': 'other.exe'})]) as proc, \
             patch('app.lol.game_session.logger.critical') as log:
-        for _ in range(4):
+        for _ in range(10):
             focus.sample()
-        assert proc.call_count == 3 and log.call_count == 1
+        assert lookup.call_count == 10 and [c.args[0] for c in proc.call_args_list] == [1, 4, 5, 2, 3]
+        assert log.call_count == 1
         assert 'WindowsTerminal.exe' in log.call_args.args[0]
+    with patch('app.view.main_window.ExceptionMessageBox') as popup, \
+            patch('app.view.main_window.logger.error') as error, \
+            patch('app.view.main_window.signalBus') as bus:
+        try:
+            window.exceptHook(ValueError, ValueError('test'), None)
+        except SystemExit as exc:
+            assert exc.code == 1
+        else:
+            raise AssertionError('Fatal errors must still exit during a game')
+        bus.terminateListeners.emit.assert_called_once()
+        popup.assert_not_called()
+        assert error.called and not focus.isActive()
     signalBus.gameStatusChanged.emit('WaitingForStats')
     await asyncio.sleep(.02)
     assert not focus.isActive() and not window.canUpdate()

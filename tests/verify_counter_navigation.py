@@ -54,6 +54,7 @@ async def verify():
     connector.manager = SimpleNamespace(getChampionNameById=lambda hero: str(hero))
     connector.lcuSess = None
     window = OpggWindow()
+    window.setAttribute(Qt.WA_DontShowOnScreen)
     window.setMicaEffectEnabled(False)
     window.hextechLive.timer.stop()
     window.draftFollow.set_enabled(False)
@@ -162,6 +163,8 @@ async def verify():
         connector.lcuSess = None
         window.stop()
         window.hide()
+        window.deleteLater()
+        await asyncio.sleep(.02)
 
 
 app = QApplication([])
