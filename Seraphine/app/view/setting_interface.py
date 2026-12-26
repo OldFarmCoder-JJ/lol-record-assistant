@@ -138,6 +138,12 @@ class SettingInterface(SeraphineInterface):
             self.tr("Launch LOL client upon opening Seraphine automatically"),
             configItem=cfg.enableStartLolWithApp,
             parent=self.generalGroup)
+        self.gameStartMinimizeCard = SwitchSettingCard(
+            Icon.GAME, '进入对局时最小化主窗口', '选人窗口会在游戏开始时自动收起',
+            cfg.enableGameStartMinimize, self.generalGroup)
+        self.gameFocusCard = SwitchSettingCard(
+            Icon.DOCUMENT, '记录游戏失焦', '仅在对局中失焦时将前台程序名和进程号写入本机日志',
+            cfg.logGameFocus, self.logGroup)
         self.deleteResourceCard = PushSettingCard(
             self.tr("Delete"), Icon.DELETE, self.tr("Delete cache"),
             self.
@@ -286,11 +292,13 @@ class SettingInterface(SeraphineInterface):
 
         self.generalGroup.addSettingCard(self.lolFolderCard)
         self.generalGroup.addSettingCard(self.enableStartLolWithApp)
+        self.generalGroup.addSettingCard(self.gameStartMinimizeCard)
         self.generalGroup.addSettingCard(self.deleteResourceCard)
         self.generalGroup.addSettingCard(self.enableCloseToTray)
         self.generalGroup.addSettingCard(self.silentCard)
 
         self.logGroup.addSettingCard(self.logLevelCard)
+        self.logGroup.addSettingCard(self.gameFocusCard)
         self.logGroup.addSettingCard(self.viewLogCard)
 
         self.personalizationGroup.addSettingCard(self.micaCard)

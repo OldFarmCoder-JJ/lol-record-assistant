@@ -71,6 +71,8 @@ async def verify():
         assert control.fontMetrics().horizontalAdvance('胜') >= 12
     i=next(i for i,row in enumerate(dlg.rows) if row['game']==100)
     dlg.table.selectRow(i)
+    assert dlg.table.item(i, 5).data(Qt.UserRole) == 'up'
+    assert '锁定' in dlg.candidates[0].text() and '出场' in dlg.candidates[len(ids)-1].text()
     dlg.followed.activated.emit(1)
     assert '本人标记参考 1胜 0负' in dlg.summary.text()
     other=DraftReview(w.review.folder)
@@ -80,6 +82,7 @@ async def verify():
     assert len(other.rows())==4 and any(r['followed']==1 for r in other.rows())
     w.clearOpponents()
     assert not dlg.rows
+    assert all(card.isHidden() for card in dlg.candidates)
     w.stop()
     w.hide()
     print('PASS displayed order, immutable lock, trade, end-of-game sync, manual feedback, missing and remake exclusion, restart and account isolation')

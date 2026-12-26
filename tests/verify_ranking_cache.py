@@ -157,6 +157,9 @@ def run():
         keys.append(item)
         assert bounded.put(item, native())
     assert bounded.get(keys[0]) is None and bounded.get(keys[-1])
+    with patch.object(bounded, '_decode', wraps=bounded._decode) as decode:
+        assert bounded.put(keys[-1], native())
+        assert decode.call_count == 1, 'Do not reparse unrelated unchanged snapshots on each save'
     assert len([file for file in bounded_folder.glob('*.json') if file.name != 'my-notes.json']) == 3
     assert unrelated.read_text() == 'preserve'
     clock.now += 201

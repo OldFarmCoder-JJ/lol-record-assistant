@@ -73,6 +73,7 @@ class QueueFilterValidator(ConfigValidator):
 
 class Config(QConfig):
     lolFolder = ConfigItem("General", "LolPath", [])
+    weGamePath = ConfigItem("General", "WeGamePath", "")
     enableStartLolWithApp = ConfigItem("General", "EnableStartLolWithApp",
                                        False, BoolValidator())
 
@@ -185,8 +186,10 @@ class Config(QConfig):
     )
 
     enableGameStartMinimize = ConfigItem("General",
-                                         "EnableGameStartMinimize", False,
+                                         "EnableGameStartMinimize", True,
                                          BoolValidator())
+
+    logGameFocus = ConfigItem("General", "LogGameFocus", False, BoolValidator())
 
     enableCheckUpdate = ConfigItem("General",
                                    "EnableCheckUpdate", True,
@@ -253,7 +256,7 @@ class Config(QConfig):
 
 YEAR = 2023
 AUTHOR = "Zzaphkiel"
-VERSION = "1.7.9"
+VERSION = "1.8.0"
 BETA = None
 FEEDBACK_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant/issues"
 GITHUB_URL = "https://github.com/OldFarmCoder-JJ/lol-record-assistant"

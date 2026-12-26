@@ -7,6 +7,7 @@ from PyQt5.QtCore import Qt, pyqtSignal, QRectF, QAbstractListModel, QModelIndex
 from PyQt5.QtGui import QPainter, QColor, QPen
 
 from app.components.animation_frame import ColorAnimationFrame
+from app.components.tactical_scroll import TacticalScroll
 from app.components.transparent_button import TransparentButton
 from app.components.champion_icon_widget import RoundIcon, RoundedLabel
 from app.common.signals import signalBus
@@ -77,6 +78,7 @@ class RankingRow:
 
 
 ROW_HEIGHT = 45  # 42 px card plus 3 px between cards
+GUTTER, SCROLL_GUTTER, ROW_PADDING = 6, 17, 8
 
 
 class RankingModel(QAbstractListModel):
@@ -110,14 +112,29 @@ class RankingDelegate(QStyledItemDelegate):
         super().__init__(view)
         self.recentEditors = OrderedDict()
 
+    @staticmethod
+    def layoutKey(info):
+        # Tier determines the card colors and badge, mode determines column widths.
+        return (info['tier'], info.get('source') == 'tencent-101',
+                bool(info.get('mayhem')), min(3, len(info.get('counters') or [])))
+
     def createEditor(self, parent, option, index):
         row = index.model().rows[index.row()]
         key = (bool(row.info.get('mayhem')), row.championId)
         editor = self.recentEditors.pop(key, None)
-        if editor is not None and editor.info == row.info:
-            return editor
-        if editor is not None:
+        layout = self.layoutKey(row.info)
+        if editor is not None and self.layoutKey(editor.info) != layout:
             editor.deleteLater()
+            editor = None
+        if editor is None:
+            # Recycle the oldest compatible offscreen row, including its buttons.
+            spare = next((k for k, item in self.recentEditors.items()
+                          if self.layoutKey(item.info) == layout), None)
+            editor = self.recentEditors.pop(spare, None)
+        if editor is not None:
+            if editor.info != row.info:
+                editor.bindChampion(row.info)
+            return editor
         editor = ListItem(row.number, row.info, parent)
         editor.favoriteRequested.connect(self.parent().ranking.toggleFavorite)
         return editor
@@ -139,7 +156,8 @@ class RankingDelegate(QStyledItemDelegate):
         editor.applyRow(row, self.parent().ranking)
 
     def updateEditorGeometry(self, editor, option, index):
-        editor.move(option.rect.topLeft())
+        rect = option.rect
+        editor.setGeometry(rect.x(), rect.y(), rect.width(), ROW_HEIGHT - 3)
 
     def setModelData(self, editor, model, index):
         pass  # Favorite and guide controls dispatch their own actions.
@@ -162,7 +180,9 @@ class RankingView(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.delegate = SmoothScrollDelegate(self)
-        self.setViewportMargins(6, 6, 17, 6)
+        self.wheel = TacticalScroll(self, self.delegate)
+        model.modelAboutToBeReset.connect(self.wheel.stop)
+        self.setViewportMargins(GUTTER, 4, SCROLL_GUTTER, 4)
 
     def syncRows(self):
         model = self.model()
@@ -436,7 +456,7 @@ class ListTitleBar(QFrame):
         self.__initLayout()
 
     def __initLayout(self):
-        self.hBoxLayout.setContentsMargins(14, 4, 31, 4)
+        self.hBoxLayout.setContentsMargins(GUTTER + ROW_PADDING, 4, SCROLL_GUTTER + ROW_PADDING, 4)
         self.hBoxLayout.setSpacing(3)
         self.hBoxLayout.addWidget(self.favoriteLabel)
         self.hBoxLayout.addWidget(self.counterLabel, alignment=Qt.AlignCenter)
@@ -502,14 +522,8 @@ class PreferenceIcon(RoundIcon):
     favoriteRequested = pyqtSignal(int)
     activated = pyqtSignal(int)
 
-    def __init__(self, info, diameter, base_tooltip, parent=None, draw_favorite=True):
-        path = info.get('icon')
-        super().__init__(path if isinstance(path, str) else 'app/resource/images/champion-0.png',
-                         diameter, 2, 2, parent=parent)
-        if self.image.isNull():
-            self.setIcon('app/resource/images/champion-0.png')
-        self.hero = info['championId']
-        self.baseTooltip = base_tooltip
+    def __init__(self, diameter, parent=None, draw_favorite=True):
+        super().__init__(None, diameter, 2, 2, parent=parent)
         self.favorite = False
         self.recent = False
         self.accountReady = False
@@ -520,6 +534,15 @@ class PreferenceIcon(RoundIcon):
         self._pressed = False
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
+
+    def bindChampion(self, info, tooltip):
+        path = info.get('icon')
+        self.setIcon(path if isinstance(path, str) else 'app/resource/images/champion-0.png')
+        if self.image.isNull():
+            self.setIcon('app/resource/images/champion-0.png')
+        self.hero = info['championId']
+        self.baseTooltip = tooltip
+        self._pressed = False
         self.refreshTooltip()
 
     def setPreferences(self, preferences, mayhem=False):
@@ -606,11 +629,12 @@ class PreferenceIcon(RoundIcon):
         painter.end()
 
     def contextMenuEvent(self, event):
+        hero = self.hero
         menu = QMenu(self)
         action = menu.addAction('取消收藏' if self.favorite else '收藏英雄')
         action.setEnabled(self.accountReady)
         if menu.exec_(event.globalPos()) is action:
-            self.favoriteRequested.emit(self.hero)
+            self.favoriteRequested.emit(hero)
 
 
 class ElidedLabel(QLabel):
@@ -647,19 +671,13 @@ class ListItem(ColorAnimationFrame):
 
     def __init__(self, number, info, parent: QWidget = None):
         super().__init__(type=f"tier{info['tier']}", parent=parent)
-        self.setFixedWidth(589)
-
-        self.championId = info['championId']
-        self.name = info['name']
-
-        self.info = info
 
         tierIcon = f"app/resource/images/icon-tier-{info['tier']}.svg"
 
         self.hBoxLayout = QHBoxLayout(self)
 
         self.numberLabel = QLabel(str(number))
-        self.nameLabel = ElidedLabel(info.get("name"))
+        self.nameLabel = ElidedLabel()
         self.nameWidget = QWidget(self)
         self.nameLayout = QVBoxLayout(self.nameWidget)
         self.nameLayout.setContentsMargins(0, 0, 0, 0)
@@ -678,7 +696,7 @@ class ListItem(ColorAnimationFrame):
         self.opponentLabel.setStyleSheet('color: #d04a50; font-size: 11px; font-weight: 600;')
         self.opponentLabel.setToolTip('对面已锁定 · 当前分路榜中存在该英雄，不代表已确认对方分路')
         self.opponentLabel.hide()
-        self.championIcon = PreferenceIcon(info, 28, self.name, draw_favorite=False)
+        self.championIcon = PreferenceIcon(28, draw_favorite=False)
         self.championIcon.favoriteRequested.connect(self.favoriteRequested)
         self.championIcon.activated.connect(self.openChampion)
         self.favorite = False
@@ -699,16 +717,14 @@ class ListItem(ColorAnimationFrame):
             if self.tierLabel.pixmap().isNull():
                 self.tierLabel.setPixmap(tier_pixmap(info['tier']))
 
-        def rateLabel(field):
-            rate = info[field]
-            return QLabel('--' if rate is None else f'{rate:.2%}')
-
-        self.winRateLabel = rateLabel('winRate')
+        # Parent these before changing visibility. A parentless visible QLabel
+        # creates a separate native window for every row on first Mayhem load.
+        self.winRateLabel = QLabel(self)
         self.winRateLabel.setObjectName("rankingWinRate")
-        self.pickRateLabel = rateLabel('pickRate')
-        self.banRateLabel = rateLabel('banRate')
+        self.pickRateLabel = QLabel(self)
+        self.banRateLabel = QLabel(self)
 
-        self.countersLabel = QWidget()
+        self.countersLabel = QWidget(self)
         self.countersLayout = QHBoxLayout(self.countersLabel)
 
         self.countersLayout.setAlignment(Qt.AlignCenter)
@@ -716,8 +732,8 @@ class ListItem(ColorAnimationFrame):
         counters = info.get("counters")
         self.counterIcons = []
         if counters:
-            for c in counters[:3]:
-                icon = PreferenceIcon(c, 22, f"{c.get('name', str(c['championId']))} · 可用于对抗{self.name}")
+            for _ in counters[:3]:
+                icon = PreferenceIcon(22)
                 icon.favoriteRequested.connect(self.favoriteRequested)
                 icon.activated.connect(self.openChampion)
                 self.counterIcons.append(icon)
@@ -726,17 +742,28 @@ class ListItem(ColorAnimationFrame):
             icon = QLabel("--")
             self.countersLayout.addWidget(icon)
 
+        self.bindChampion(info)
         self.__initWidget()
         self.__initLayout()
 
+    def bindChampion(self, info):
+        self.info = info
+        self.championId = info['championId']
+        self.name = info['name']
+        self.nameLabel.setText(self.name)
+        self.championIcon.bindChampion(info, self.name)
+        self._preferenceState = None
+        for field, label in (('winRate', self.winRateLabel), ('pickRate', self.pickRateLabel),
+                             ('banRate', self.banRateLabel)):
+            rate = info[field]
+            label.setText('--' if rate is None else f'{rate:.2%}')
+        counters = (info.get('counters') or [])[:3]
+        for icon, counter in zip(self.counterIcons, counters):
+            name = counter.get('name', str(counter['championId']))
+            icon.bindChampion(counter, f'{name} · 可用于对抗{self.name}')
         self.countersLabel.setToolTip('选谁打' + self.name + '：' +
-            '、'.join(c.get('name', str(c['championId'])) for c in (counters or [])[:3])
+            '、'.join(c.get('name', str(c['championId'])) for c in counters)
             if counters else '暂无克制数据')
-        if info.get('mayhem'):
-            self.winRateLabel.setVisible(True)
-            self.pickRateLabel.setVisible(info.get('pickRate') is not None)
-            self.banRateLabel.hide()
-            self.countersLabel.hide()
 
     def __initWidget(self):
         self.setFixedHeight(42)
@@ -756,7 +783,7 @@ class ListItem(ColorAnimationFrame):
         self.clicked.connect(self.__onClicked)
 
     def __initLayout(self):
-        self.hBoxLayout.setContentsMargins(8, 4, 8, 4)
+        self.hBoxLayout.setContentsMargins(ROW_PADDING, 4, ROW_PADDING, 4)
         self.hBoxLayout.setSpacing(3)
         self.countersLayout.setContentsMargins(0, 0, 0, 0)
         self.countersLayout.setSpacing(2)
@@ -774,6 +801,9 @@ class ListItem(ColorAnimationFrame):
         self.hBoxLayout.addWidget(self.countersLabel, alignment=Qt.AlignCenter)
 
     def applyRow(self, row, ranking):
+        # A missing statistic shows "--" in its column, never shifts one row.
+        for key in ('winRateLabel', 'pickRateLabel', 'banRateLabel', 'countersLabel'):
+            getattr(self, key).setVisible(not getattr(ranking.titleBar, key).isHidden())
         self.numberLabel.setText(str(row.number))
         self.ownPick, self.opponent = row.ownPick, row.opponent
         self.ownLabel.setVisible(self.ownPick)
@@ -816,11 +846,12 @@ class ListItem(ColorAnimationFrame):
         self.detailLabel.setVisible(bool(text))
 
     def contextMenuEvent(self, event):
+        hero = self.championId
         menu = QMenu(self)
         action = menu.addAction('取消收藏' if self.favorite else '收藏英雄')
         action.setEnabled(self.favoriteButton.isEnabled())
         if menu.exec_(event.globalPos()) is action:
-            self.favoriteRequested.emit(self.championId)
+            self.favoriteRequested.emit(hero)
 
     def __onClicked(self):
         signalBus.toOpggBuildInterface.emit(self.championId, "", "")

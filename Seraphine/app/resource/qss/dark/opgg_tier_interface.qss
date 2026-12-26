@@ -64,4 +64,4 @@ ListTitleBar QLabel, #countersLabel, #counterLabel, #championLabel {
 #favoriteButton:hover { background: #29435b; color: #91ccfa; }
 #favoriteButton:focus { border: 1px solid #71b9f3; }
 #favoriteButton:disabled { color: #687482; }
-#rankingDetail { color: #7cc5ba; font: 10px 'Microsoft YaHei', 'Segoe UI'; }
+#rankingDetail { color: #8dd7cc; font: 11px 'Microsoft YaHei UI'; }

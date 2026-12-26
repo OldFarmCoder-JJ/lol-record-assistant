@@ -199,7 +199,7 @@ def getLoLPathByRegistry() -> str:
     return ""
 
 
-def lolProcesses():
+def lolProcesses(onWeGame=None):
     """Read both client and game state in one pass without starting a console."""
     clients = []
     playing = False
@@ -210,22 +210,36 @@ def lolProcesses():
                 clients.append(proc.pid)
             elif name == 'league of legends.exe':
                 playing = True
+            elif name == 'wegame.exe' and onWeGame is not None:
+                onWeGame(proc)
     except psutil.Error as error:
         raise OSError(str(error)) from error
     return clients, playing
 
 
-def launchLolClient(folder):
+def _lolClientPaths(folder):
     if not folder:
-        return False
+        return
     for name in ('client.exe', 'LeagueClient.exe'):
         path = Path(folder) / name
-        if path.is_file():
-            try:
-                os.startfile(str(path.resolve()))
-                return True
-            except OSError as error:
-                logger.warning(f'Could not launch {name}: {error}', TAG)
+        try:
+            if path.is_file():
+                yield path
+        except OSError:
+            continue
+
+
+def hasLolClient(folder):
+    return any(_lolClientPaths(folder))
+
+
+def launchLolClient(folder):
+    for path in _lolClientPaths(folder):
+        try:
+            os.startfile(str(path.resolve()))
+            return True
+        except OSError as error:
+            logger.warning(f'Could not launch {path.name}: {error}', TAG)
     return False
 
 

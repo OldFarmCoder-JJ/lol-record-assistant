@@ -734,7 +734,8 @@ class FixClientDpiCard(SettingCard):
 
     @asyncSlot()
     async def __onButtonClicked(self):
-        await fixLCUWindowViaExe()
+        if not await fixLCUWindowViaExe():
+            InfoBar.info('未执行窗口修复', '请回到大厅后再手动修复。', parent=self.window())
 
 
 class RestartClientCard(SettingCard):

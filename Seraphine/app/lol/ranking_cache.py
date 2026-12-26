@@ -4,6 +4,7 @@ This stores only JSON ranking payloads, never client sessions or personal histor
 Cache failures are intentionally non-fatal: live data must still render normally.
 """
 import hashlib
+from functools import lru_cache
 import json
 import math
 import os
@@ -20,6 +21,11 @@ _PRIVATE_KEYS = {'puuid', 'summonerid', 'accountid', 'playerid', 'token', 'acces
 _CACHE_FILE = re.compile(r'[0-9a-f]{64}\.json\Z')
 
 
+@lru_cache(maxsize=256)
+def _public_field(key):
+    return key.replace('-', '').replace('_', '').lower() not in _PRIVATE_KEYS
+
+
 class RankingCache:
     def __init__(self, folder, *, max_entries=32, max_age=7 * 86400,
                  fresh_for=900, max_entry_bytes=2 * 1024 * 1024, clock=time.time):
@@ -30,6 +36,7 @@ class RankingCache:
         self.max_entry_bytes = max(256, int(max_entry_bytes))
         self.clock = clock
         self._writeLock = threading.Lock()
+        self._pruneIndex = {}
 
     @staticmethod
     def make_key(mode, region, tier, lane, *, fraction=.30, only_strong=True, strict=False):
@@ -65,7 +72,7 @@ class RankingCache:
             return all(RankingCache._public_json(item, depth + 1) for item in value)
         if isinstance(value, dict):
             return all(isinstance(key, str)
-                       and re.sub(r'[-_]', '', key).lower() not in _PRIVATE_KEYS
+                       and _public_field(key)
                        and RankingCache._public_json(item, depth + 1)
                        for key, item in value.items())
         return False
@@ -174,7 +181,7 @@ class RankingCache:
                 file.write(body)
             os.replace(temporary, path)
             temporary = None
-            self._prune()
+            self._prune(path, stored)
             return True
         except (OSError, ValueError, TypeError, RecursionError):
             return False
@@ -185,17 +192,31 @@ class RankingCache:
                 except OSError:
                     pass
 
-    def _prune(self):
+    def _prune(self, written, stored):
+        # Only retention metadata is reused. Reads and overwrite checks still
+        # validate the exact key, timestamp and full public payload from disk.
         valid = []
+        index = {}
+        now = self.clock()
         for path in self.folder.iterdir():
             if not _CACHE_FILE.fullmatch(path.name) or path.is_symlink():
                 continue
             try:
-                record = self._decode(path)
-                if record is None:
+                stat = path.stat()
+                signature = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+                previous = self._pruneIndex.get(path)
+                if path == written:
+                    timestamp = stored
+                elif previous and previous[0] == signature:
+                    timestamp = previous[1]
+                else:
+                    record = self._decode(path)
+                    timestamp = record['storedAt'] if record else None
+                if timestamp is None or timestamp > now + 60 or now - timestamp > self.max_age:
                     path.unlink(missing_ok=True)
                 else:
-                    valid.append((record['storedAt'], path.stat().st_mtime_ns, path))
+                    valid.append((timestamp, stat.st_mtime_ns, path))
+                    index[path] = (signature, timestamp)
             except (OSError, ValueError, TypeError, RecursionError):
                 # Corrupt recognized cache snapshots are safe to discard; never
                 # touch unrelated filenames or in-flight temporary writes.
@@ -204,7 +225,9 @@ class RankingCache:
                 except OSError:
                     pass
         for _, _, path in sorted(valid, key=lambda item: (item[0], item[1], item[2].name), reverse=True)[self.max_entries:]:
+            index.pop(path, None)
             try:
                 path.unlink(missing_ok=True)
             except OSError:
                 pass
+        self._pruneIndex = index

@@ -1,8 +1,8 @@
 """Explainable draft suggestions. Trait matches are rules, never win probabilities."""
-from math import log
 from typing import NamedTuple
 
 from app.lol.draft_follow import LANES
+from app.lol.draft_scoring import PairFit, Score, duel_points, lane_points, personal_fit
 
 # Common picks used only while the matching lane ranking is unavailable.
 LANE_PICKS = {
@@ -36,12 +36,12 @@ POPPY_W_TARGETS = {104: '男枪E', 7: '妖姬W去程', 67: '薇恩Q', 136: '龙�
                    39: '刀妹Q', 24: '贾克斯Q', 157: '亚索E', 236: '卢锡安E',
                    64: '盲僧二段Q', 254: '蔚Q', 18: '小炮W', 58: '鳄鱼E'}
 RULES = (
-    (AUTO, {17, 24, 33, 54, 98}, '对面有{}名普攻手，可限制普攻输出'),
-    (DIVE, PEEL, '对面有{}名突进英雄，可保护后排'),
-    (DIVE, {15, 18, 81, 498}, '对面有{}名突进英雄，有自保手段'),
-    (FRONT, {48, 63, 67, 69, 96, 110, 114, 145, 203, 268, 887}, '对面有{}名前排，可持续打前排'),
-    (MAGIC_BURST, {3, 38, 25}, '对面有{}名法术爆发英雄，可用魔法护盾应对'),
-    (POKE, ENGAGE, '对面有{}名远程消耗英雄，可主动开团'),
+    (AUTO, {17, 24, 33, 54, 98}, '对面有{}名普攻手，可限制普攻输出', '限制{}名普攻手'),
+    (DIVE, PEEL, '对面有{}名突进英雄，可保护后排', '防{}人突进，护后排'),
+    (DIVE, {15, 18, 81, 498}, '对面有{}名突进英雄，有自保手段', '可防{}人突进'),
+    (FRONT, {48, 63, 67, 69, 96, 110, 114, 145, 203, 268, 887}, '对面有{}名前排，可持续打前排', '持续打{}名前排'),
+    (MAGIC_BURST, {3, 38, 25}, '对面有{}名法术爆发英雄，可用魔法护盾应对', '魔盾防{}人爆发'),
+    (POKE, ENGAGE, '对面有{}名远程消耗英雄，可主动开团', '强开破{}人消耗'),
 )
 
 
@@ -69,7 +69,7 @@ def locked_teams(session):
     return team('theirTeam'), team('myTeam'), lane, local in locks
 
 
-def identify_opponent(session, enemies, manual, rows, position):
+def identify_opponent(session, enemies, manual, rows, position, shares=None):
     if manual in enemies:
         return manual, '手动指定'
     possible = set(enemies)
@@ -88,9 +88,50 @@ def identify_opponent(session, enemies, manual, rows, position):
         return confirmed.pop(), '客户端分路或惩戒' if position == 'JUNGLE' else '客户端分路'
     common = {r['championId'] for r in rows} or set(LANE_PICKS.get(position, ()))
     likely = possible & common
+    if not confirmed and likely and shares and likely <= shares.keys():
+        ordered = sorted(likely, key=shares.get, reverse=True)
+        lead = shares[ordered[0]]
+        if ((len(ordered) == 1 and lead >= .5) or
+                (len(ordered) > 1 and lead >= 1/3 and lead >= 3 * shares[ordered[1]])):
+            return ordered[0], '分路推测，可改'
+        return 0, ''
     if not confirmed and len(likely) == 1:
         return likely.pop(), '分路推测，可改'
     return 0, ''
+
+
+class LaneStats(NamedTuple):
+    base: float | None
+    duel: float | None
+    games: int | None
+    counter: str
+
+    def __str__(self):
+        text = f'分路胜率 {self.base:.1%}' if self.base is not None else '分路胜率暂无'
+        if self.duel is not None:
+            text += f' · 对位胜率 {self.duel:.1%}' + (f'（{self.games}场）' if self.games else '（样本数未知）')
+        elif self.counter:
+            text += ' · ' + self.counter
+        return text
+
+
+class JungleStats(NamedTuple):
+    cn: float
+    kr: float
+    original: float
+    lane_cn: float
+    lane_kr: float
+    missing_cn: int
+    missing_kr: int
+
+    def __str__(self):
+        return f'阵容估算　国服 {self.cn:.1%} · 韩服 {self.kr:.1%} · 原版 {self.original:.1%}'
+
+    @property
+    def fallback(self):
+        if self.missing_cn or self.missing_kr:
+            return f'缺分路数据沿用原版（国服 {self.missing_cn} 位、韩服 {self.missing_kr} 位）'
+        return ''
 
 
 class Pick(NamedTuple):
@@ -98,86 +139,102 @@ class Pick(NamedTuple):
     name: str
     icon: str
     reason: str
-    stats: str
+    metrics: LaneStats | JungleStats
+    familiarity: str = ''
+    summary: str = ''
+    explanation: str = ''
+
+    @property
+    def stats(self):
+        return str(self.metrics)
 
 
-def rating(rate):
-    rate = min(.99, max(.01, rate))
-    return log(rate / (1 - rate))
-
-
-def recommend(lane, enemies, allies, availability, preferences, rows, name, opponent=0, matchups=None):
+def recommend(lane, enemies, allies, availability, preferences, rows, name, opponent=0, matchups=None,
+              *, pairs=None, inferred=False):
     by_id = {r['championId']: r for r in rows}
     # Include off-meta tank/assassin options even when a lane board omits them.
     candidates = dict.fromkeys([*by_id, *LANE_PICKS.get(lane, ())])
     direct = {c['championId'] for c in by_id.get(opponent, {}).get('counters', ()) or ()}
-    enemy_base = by_id.get(opponent, {}).get('winRate') or .5
+    enemy_base = by_id.get(opponent, {}).get('winRate')
     blocked = [skill for enemy, skill in POPPY_W_TARGETS.items() if enemy in enemies]
     scored = []
     for index, hero in enumerate(candidates):
         if hero in enemies or hero in allies or availability.status(hero) in ('picked', 'banned', 'unavailable'):
             continue
         reasons = []
-        for threats, answers, reason in RULES:
+        for threats, answers, reason, short in RULES:
             count = len(threats & enemies)
             if hero == 78 and blocked and threats is DIVE:
                 continue  # The specific W interaction replaces the generic peel reason.
             if hero in answers and count:
-                reasons.append((count, reason.format(count)))
+                reasons.append((count, reason.format(count), short.format(count)))
         if hero == 78 and blocked:
-            reasons.append((2 + len(blocked), 'W圈内可拦' + '、'.join(blocked)))
+            reasons.append((2 + len(blocked), 'W圈内可拦' + '、'.join(blocked), f'W 可拦{len(blocked)}个技能'))
         fragile = len(enemies & FRAGILE)
         if hero in ASSASSINS and fragile >= 2:
-            reasons.append((fragile + 1, f'可切入对面{fragile}名脆皮'))
+            reasons.append((fragile + 1, f'可切入对面{fragile}名脆皮', f'切入{fragile}名脆皮'))
         ranged = len(enemies & RANGED_PHYSICAL)
         if hero in (54, 33) and ranged >= 2:
-            reasons.append((ranged + 2, f'护甲收益高，可针对{ranged}名物理长手'))
+            reasons.append((ranged + 2, f'护甲收益高，可针对{ranged}名物理长手', f'克制{ranged}名物理长手'))
         if allies & CARRY and hero in PEEL:
-            reasons.append((2, '能保护己方持续输出位'))
+            reasons.append((2, '能保护己方持续输出位', '保护输出位'))
         if len(allies) >= 2 and not allies & FRONT and hero in FRONT:
-            reasons.append((3, '能给已选队友补前排'))
+            reasons.append((3, '能给已选队友补前排', '补前排'))
         if hero in FRONT and len(enemies & LOW_TANK_DAMAGE) >= 2 and not enemies & TANK_BUSTERS:
-            reasons.append((3, '已选敌人以爆发或辅助为主，持续打坦能力有限'))
+            reasons.append((3, '已选敌人以爆发或辅助为主，持续打坦能力有限', '敌方打坦能力有限'))
         if not opponent and any(hero in (r.get('counterIds') or []) or
                                 any(c['championId'] == hero for c in r.get('counters', []))
                                 for h, r in by_id.items() if h in enemies):
-            reasons.append((2, '若同路可打分路榜中的已选对手'))
+            reasons.append((2, '若同路可打分路榜中的已选对手', '潜在同路克制'))
         row = by_id.get(hero, {})
         base = row.get('winRate')
         matchup = (matchups or {}).get(hero, {})
         observed = matchup.get('winRate')
         games = matchup.get('play')
-        bonus = 0
-        priority = 1
-        stats = [f'分路胜率 {base:.1%}' if base is not None else '分路胜率暂无']
-        if observed is not None:
-            # Compare the pair with expected log odds from both standalone roles.
-            # Shrink small samples towards neutral. This is ranking evidence.
-            delta = rating(observed) - rating(base or .5) + rating(enemy_base)
-            weight = games / (games + 200) if games else .5
-            bonus = max(-4, min(4, delta * weight * 15))
-            if games is None or games >= 200:
-                if observed > .5 and delta > 0:
-                    priority = 0
-                elif observed < .5 and delta < 0:
-                    priority = 2
-            stats.append(f'对位胜率 {observed:.1%}' + (f'（{games}场）' if games else '（样本数未知）'))
-        elif hero in direct:
-            priority = 0
-            stats.append(('打野克制榜' if lane == 'JUNGLE' else '同路克制榜') + '可打' + name(opponent))
-        if not reasons and not row and priority == 1 and hero not in preferences.favorites:
+        bonus = duel_points(observed, games, base, enemy_base, inferred)
+        counter = ''
+        if observed is None and hero in direct:
+            bonus = .65 if inferred else 1.
+            counter = ('打野克制榜' if lane == 'JUNGLE' else '同路克制榜') + '可打' + name(opponent)
+        if not reasons and not row and not counter and observed is None and hero not in preferences.favorites:
             continue
         reasons.sort(key=lambda item: -item[0])
         # Use the strongest distinct reasons, limiting double counting of similar traits.
-        fit = sum(points for points, _ in reasons[:2])
-        strength = max(-4, min(4, rating(base or .5) * 16))
-        familiar = hero in preferences.favorites or bool(preferences.summary(hero))
-        details = [reason for _, reason in reasons[:2]]
-        if familiar:
-            details.append('已收藏' if hero in preferences.favorites else '近期排位玩过')
+        fit = sum(points for points, _, _ in reasons[:2])
+        personal = personal_fit(preferences, hero, lane)
+        # Do not add a second historical matchup against a directly measured opponent.
+        pair = pairs(hero, bool(counter or observed is not None)) if pairs else PairFit()
+        strength = lane_points(base, row.get('play'), row.get('pickRate'))
+        if base is None and rows:
+            strength = -1.25  # avoid treating an unlisted off-role pick as a proven 50%
+        trait_weight = (.18 if pair.detail else .28) if rows else .8
+        score = Score(strength, bonus, pair.points, min(fit, 7) * trait_weight, personal.points)
+        details = [reason for _, reason, _ in reasons[:2]]
+        hints = []
+        if observed is not None and games is not None and games < 200:
+            hints.append('对位样本少')
+        elif abs(bonus) >= 1.2:
+            hints.append('对位高于预期' if bonus > 0 else '对位低于预期')
+        if pair.summary:
+            hints.append(pair.summary)
+        hints.extend(short for _, _, short in reasons)
+        if strength >= 1:
+            hints.append('分路强势')
         if not details:
-            details.append('按当前对位和分路表现入选' if opponent else '按当前分路表现入选')
-        key = (priority, -(fit + strength + bonus + .5 * familiar), row.get('rank') or index + 1, hero)
-        pick = Pick(hero, row.get('name') or name(hero), row.get('icon') or '', '，'.join(details), ' · '.join(stats))
+            details.append('参考分路表现' if base is not None else '分路数据暂缺')
+        notes = [personal.detail, pair.detail]
+        if observed is not None and (games is None or games < 200):
+            notes.append('对位样本数未知，已降权' if games is None else '对位样本少于200场，已降权')
+        if base is None and rows:
+            notes.append('缺分路胜率，保守排序')
+        elif base is not None and row.get('play') is not None:
+            notes.append(f"分路样本 {row['play']:,} 场")
+        elif base is not None:
+            notes.append('分路场次未知，已降权')
+        notes.append(score.breakdown())
+        key = (-score.total, row.get('rank') or index + 1, hero)
+        pick = Pick(hero, row.get('name') or name(hero), row.get('icon') or '', '，'.join(details),
+                    LaneStats(base, observed, games, counter), personal.label, ' · '.join(hints[:2]),
+                    '\n'.join(filter(None, notes)))
         scored.append((key, pick))
     return [pick for _, pick in sorted(scored)[:12]]

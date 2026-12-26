@@ -117,7 +117,7 @@ async def verify():
     for theme, suffix in ((Theme.LIGHT, 'light'), (Theme.DARK, 'dark')):
         setTheme(theme, save=False)
         await asyncio.sleep(.15)
-        assert all(item.width() == 589 for item in row_editors(ranking))
+        assert all(item.width() == ranking.scrollArea.viewport().width() for item in row_editors(ranking))
         assert all(item.favoriteButton.parent() is item and
                    item.favoriteButton.geometry().right() < item.championIcon.geometry().left()
                    for item in row_editors(ranking)), 'Favorite controls must not overlap portraits'

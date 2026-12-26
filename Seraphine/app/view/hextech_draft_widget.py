@@ -8,6 +8,7 @@ from qasync import asyncSlot
 from app.common.qfluentwidgets import BodyLabel, PushButton
 from app.common.signals import signalBus
 from app.lol.connector import connector
+from app.lol.game_session import PLAYING
 from app.lol.draft_follow import selection_flow
 from app.lol.hextech_live import is_hextech, draft_choices
 
@@ -49,6 +50,7 @@ class HextechDraftAssistant(QObject):
 
     def reset(self):
         self.revision += 1
+        self.timer.setInterval(2000)
         self.active = False
         self.phase = ''
         self.choices = {}
@@ -59,10 +61,20 @@ class HextechDraftAssistant(QObject):
         self.revision += 1
         if phase != 'ChampSelect':
             self.reset()
+        else:
+            self.timer.setInterval(2000)
         self.phase = phase
+        if phase in PLAYING:
+            # Keep a slow recovery path if the websocket misses the end.
+            self.timer.setInterval(20000)
+            if self.pollTask and not self.pollTask.done() and self.pollTask is not asyncio.current_task():
+                self.pollTask.cancel()
+            return
         self.schedulePoll()
 
     def onDraft(self, event):
+        if self.phase in PLAYING:
+            return
         self.revision += 1
         if event.get('eventType') == 'Delete':
             self.onPhase('None')
@@ -106,10 +118,16 @@ class HextechDraftAssistant(QObject):
             phase = await asyncio.wait_for(connector.getGameStatus(), 3)
             if not phase.isalpha() or epoch != self.window.draftEpoch:
                 return
-            if revision != self.revision and phase != 'ChampSelect':
+            if revision != self.revision and (phase != 'ChampSelect' or self.phase in PLAYING):
                 return
             if phase != self.window.draftFollow.phase:
+                if phase in PLAYING or self.window.draftFollow.phase in PLAYING:
+                    # Also restore the main window's match state on missed events.
+                    signalBus.gameStatusChanged.emit(phase)
+                    return
                 self.window.onGameStatus(phase)
+            if phase != self.phase:
+                self.timer.setInterval(20000 if phase in PLAYING else 2000)
             self.phase = phase
             if phase != 'ChampSelect':
                 if self.active:

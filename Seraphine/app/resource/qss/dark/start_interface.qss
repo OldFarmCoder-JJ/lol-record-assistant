@@ -7,6 +7,7 @@ QLabel#pageTitle, QLabel#sectionTitle {
     font: 600 26px "Microsoft YaHei UI";
 }
 QLabel#sectionTitle { font-size: 18px; }
+QLabel#appVersion { color: #b4c8d0; font: 13px "Segoe UI"; }
 QLabel#connectionTitle {
     color: #f2fafb;
     font: 600 26px "Microsoft YaHei UI";

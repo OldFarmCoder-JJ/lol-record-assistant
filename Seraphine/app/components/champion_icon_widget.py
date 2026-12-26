@@ -154,7 +154,21 @@ class RoundIconButton(QFrame):
         return ret
 
 
-class TopRoundedLabel(QLabel):
+class _ScaledLabel(QLabel):
+    """Cache only the last raster at the current physical size."""
+    _scaledKey = None
+
+    def scaledImage(self):
+        source = self.pixmap()
+        key = (source.cacheKey(), self.width(), self.height(), self.devicePixelRatioF())
+        if key != self._scaledKey:
+            self._scaled = source.scaled(self.size()*self.devicePixelRatioF(),
+                                         Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            self._scaledKey = key
+        return self._scaled
+
+
+class TopRoundedLabel(_ScaledLabel):
     def __init__(self, imagePath=None, radius=4.0, parent=None):
         super().__init__(parent)
         self.setPixmap(QPixmap(imagePath))
@@ -171,10 +185,6 @@ class TopRoundedLabel(QLabel):
 
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing)
-
-        pixmap = self.pixmap().scaled(
-            self.size()*self.devicePixelRatioF(),
-            Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
         path = QPainterPath()
 
@@ -196,7 +206,7 @@ class TopRoundedLabel(QLabel):
         grad.setColorAt(1, Qt.GlobalColor.transparent)
         self.opacity.setOpacityMask(grad)
 
-        painter.drawPixmap(self.rect(), pixmap)
+        painter.drawPixmap(self.rect(), self.scaledImage())
 
     def setPicture(self, imagePath):
         self.havePic = True
@@ -214,7 +224,7 @@ class TopRoundedLabel(QLabel):
         return super().setText(text)
 
 
-class RoundedLabel(QLabel):
+class RoundedLabel(_ScaledLabel):
     def __init__(self, imagePath=None, radius=4.0, borderWidth=2, borderColor: QColor = None, drawBackground=False, parent=None):
         super().__init__(parent)
         self.setPixmap(QPixmap(imagePath))
@@ -232,10 +242,6 @@ class RoundedLabel(QLabel):
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing)
 
-        pixmap = self.pixmap().scaled(
-            self.size()*self.devicePixelRatioF(),
-            Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()), self.radius, self.radius)
 
@@ -249,7 +255,7 @@ class RoundedLabel(QLabel):
                 QRectF(self.rect()), self.radius, self.radius)
             painter.restore()
 
-        painter.drawPixmap(self.rect(), pixmap)
+        painter.drawPixmap(self.rect(), self.scaledImage())
 
         if self.borderWidth != 0:
             painter.setPen(

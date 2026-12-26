@@ -73,7 +73,13 @@ def main():
     shutil.copyfile(ROOT / 'LICENSE', folder / 'LICENSE')
     (folder / 'VERSION.txt').write_text(version + '\n', encoding='utf-8')
     (folder / 'SOURCE.txt').write_text('https://github.com/OldFarmCoder-JJ/lol-record-assistant\nCommit: ' + commit + '\n', encoding='utf-8')
-    (folder / '使用说明.txt').write_text('解压完整文件夹后运行 Seraphine.exe，请保留 _internal 目录。\n先打开英雄联盟客户端。\n个人配置和缓存保存在 %APPDATA%/Seraphine。\n旧的上游版本首次迁移到本修改版时，请手动下载；之后可检查本仓库更新。\n', encoding='utf-8')
+    (folder / '使用说明.txt').write_text(
+        f'Seraphine v{version} · LOL 战绩助手\n'
+        '将整个 Seraphine 文件夹解压到独立目录，保留 _internal，再运行 Seraphine.exe。\n'
+        '在对局大厅点击“打开 WeGame”，或直接登录英雄联盟客户端。\n'
+        '连接后可查询召唤师、查看我的战绩或打开英雄排行与攻略。\n'
+        '手动升级请先从系统托盘退出旧版。个人配置和缓存保存在 %APPDATA%/Seraphine。\n',
+        encoding='utf-8')
     write_manifest(folder, version, commit)
     files = sorted(p for p in folder.rglob('*') if p.is_file())
     import py7zr

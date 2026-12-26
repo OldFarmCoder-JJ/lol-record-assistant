@@ -9,23 +9,25 @@ from pathlib import Path
 
 from qasync import asyncSlot, asyncClose
 from PyQt5.QtGui import QColor, QPainter, QIcon, QShowEvent
-from PyQt5.QtCore import Qt, pyqtSignal, QSize, QRect, QEvent, QSignalBlocker
+from PyQt5.QtCore import Qt, pyqtSignal, QRect, QEvent, QSignalBlocker
 from PyQt5.QtWidgets import (QHBoxLayout, QStackedWidget, QWidget, QLabel,
                              QFrame, QVBoxLayout, QSizePolicy,
-                             QApplication, QListWidget, QListWidgetItem)
+                             QApplication, QListWidgetItem)
 
 
 from app.common.icons import Icon
 from app.lol.connector import connector, gameIconCachePath
+from app.lol.game_session import PLAYING
 from app.lol.opgg import opgg
 from app.lol.champions import ChampionAlias
 from app.lol.rift_analysis import bp_snapshot
 from app.lol.draft_review import DraftReview
 from app.lol.personal_history import normalize_game
 from app.view.draft_review_dialog import DraftReviewDialog
+from app.view.draft_board import DraftHeading, DraftList, PICK_ROLE
 from app.lol.draft_follow import DraftFollow, draft_target, selection_flow
 from app.lol.draft_master import locked_teams, recommend, identify_opponent, own_locked_pick
-from app.lol.draftgap import jungle_picks
+from app.lol.draftgap import jungle_picks, lane_shares, newer_patch, patch_key, team_fit
 from app.lol.ranking_cache import RankingCache
 from app.lol.draft_availability import DraftAvailability
 from app.common.logger import logger
@@ -122,7 +124,11 @@ class OpggWindowBase(BackgroundAnimationWidget, FramelessWindow):
             self.windowEffect.addShadowEffect(self.winId())
 
         if not isMinimized and isVisiable:
-            self.show()
+            # Restoring visibility after setWindowFlags must not activate us.
+            previous = self.testAttribute(Qt.WA_ShowWithoutActivating)
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            super().show()
+            self.setAttribute(Qt.WA_ShowWithoutActivating, previous)
         elif isVisiable and isMinimized:
             self.showMinimized()
             self.setWindowState(self.windowState() | Qt.WindowMinimized)
@@ -183,7 +189,7 @@ class OpggWindow(OpggWindowBase):
         self.personalButton = self.pageNav.addItem('personal', '我的战绩', self.__openPersonalStats)
         self.pageNav.setItemFontSize(16)
         self.pageNav.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.personalContext = CaptionLabel('本人战绩 · 仅已读取范围')
+        self.personalContext = CaptionLabel('双击英雄查看攻略')
         self.personalContext.hide()
 
         self.debugButton = PushButton()
@@ -203,32 +209,27 @@ class OpggWindow(OpggWindowBase):
         self.enemyJungle.setToolTip('对面有摇摆英雄时，可从已锁英雄中指定对位')
         self.enemyJungle.hide()
         self.jungleOrder = ComboBox()
+        self.jungleOrder.addItem('动态推荐', userData='dynamic')
         self.jungleOrder.addItem('按双服估算', userData='regional')
         self.jungleOrder.addItem('按原版估算', userData='original')
         self.jungleOrder.setAccessibleName('打野推荐排序')
         self.jungleOrder.hide()
-        self.masterList = QListWidget()
-        self.masterList.setAccessibleName('BP大师英雄推荐')
-        self.masterList.setIconSize(QSize(36, 36))
-        self.masterList.setWordWrap(True)
-        self.masterList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.masterList.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.masterList = DraftList()
         self.masterList.hide()
         self._shownPicks = ()
         self._duelKey = self._duelTask = None
         self._gapTier = self._gapTask = self._gapInputs = None
         self._gapRefreshAt = 0
         self._gapStatus = ''
+        self._pairVersion = self._pairTask = self._pairData = None
+        self._pairRefreshAt = 0
         self._duelRows = {}
         self._duelSource = ''
         self._iconTasks = {}
         self.ownGuide = PushButton()
         self.ownGuide.hide()
         self.ownGuide.clicked.connect(self.openOwnGuide)
-        self.masterLabel = BodyLabel()
-        self.masterLabel.setWordWrap(True)
-        self.masterLabel.setTextFormat(Qt.PlainText)
-        self.masterLabel.setContentsMargins(8, 4, 8, 4)
+        self.masterLabel = DraftHeading(self.enemyJungle, self.jungleOrder)
         self.masterLabel.hide()
         self.statusBar = QWidget()
         status_layout = QHBoxLayout(self.statusBar)
@@ -329,6 +330,8 @@ class OpggWindow(OpggWindowBase):
             self.recordDraft(target, assigned or self.positionComboBox.currentData(), [], hero)
             name = connector.manager.getChampionNameById(hero) if connector.manager else str(hero)
             self.ownGuide.setText(f'我选 · {name}   查看符文和出装')
+            icon = Path(gameIconCachePath('champion', hero))
+            self.ownGuide.setIcon(QIcon(str(icon)) if icon.is_file() else QIcon())
             self.masterList.hide()
             self.masterLabel.hide()
             self.enemyJungle.hide()
@@ -338,9 +341,6 @@ class OpggWindow(OpggWindowBase):
         self.jungleOrder.setVisible(lane == 'JUNGLE')
         self.enemyJungle.setVisible(bool(enemies))
         lane_text = self.positionComboBox.itemText(self.positionComboBox.findData(lane))
-        header = f'BP大师 · {lane_text} · 敌方已锁 {len(enemies)} 人'
-        if not assigned:
-            header += ' · 手选分路'
         tier_list = self.tierInterface.tierList
         rows = []
         payload = self._displayedTierPayload or {}
@@ -350,6 +350,8 @@ class OpggWindow(OpggWindowBase):
                     rows = payload.get('legacyRows') or [
                         dict(championId=r['championId'], name=r['name'],
                              rank=i, winRate=r['evidence'].get('cn', {}).get('winRate'),
+                             play=r['evidence'].get('cn', {}).get('play'),
+                             pickRate=r['evidence'].get('cn', {}).get('pickRate'),
                              icon=r.get('icon'), counters=[{'championId': h} for h in
                                  r['evidence'].get('cn', {}).get('counterIds', [])])
                         for i, r in enumerate(payload['data'], 1)]
@@ -357,9 +359,9 @@ class OpggWindow(OpggWindowBase):
                 rows = payload['data'].get(lane, [])
         lines = []
         picks = []
-        if enemies or lane == 'JUNGLE':
+        if enemies or allies or lane == 'JUNGLE':
             def name(hero):
-                return connector.manager.getChampionNameById(hero) if connector.manager else str(hero)
+                return (connector.manager and connector.manager.getChampionNameById(hero)) or str(hero)
             options = (lane, tuple((h, name(h)) for h in sorted(enemies)))
             role = '打野' if lane == 'JUNGLE' else '对位'
             if options != self._jungleOptions:
@@ -373,14 +375,25 @@ class OpggWindow(OpggWindowBase):
                 self._jungleOptions = options
             if lane == 'JUNGLE':
                 picks, status = self.jungleSuggestions(session, allies, enemies, tier_list.draftAvailability, name)
-                self.showMasterPicks(picks)
-                self.masterLabel.setText(header + ' · ' + status)
-                self.masterLabel.show()
-                if picks and self.masterLabel.isVisible() and not self.isMinimized():
-                    self.recordDraft(target, lane, [[p.hero, p.name] for p in picks])
-                return
-            opponent, basis = identify_opponent(session, enemies, self.enemyJungle.currentData(), rows, lane)
-            header += f' · {name(opponent)}（{basis}）' if opponent else f' · 对方{role}待确认'
+                fallback = (self.jungleOrder.currentData() == 'dynamic' and not self._gapInputs
+                            and rows and payload.get('version') and opgg.session and not opgg.session.closed)
+                if not fallback:
+                    self.showMasterPicks(picks)
+                    # Only locked players can need fallback data.
+                    if picks and picks[0].metrics.fallback:
+                        m = picks[0].metrics
+                        status += f' · 缺失用原版（国{m.missing_cn}位 / 韩{m.missing_kr}位）'
+                    self.masterLabel.present(lane, lane_text, len(enemies), assigned, status)
+                    if picks and self.masterLabel.isVisible() and not self.isMinimized():
+                        self.recordDraft(target, lane, [[p.hero, p.name] for p in picks])
+                    return
+                lines.append('双服读取中，暂用打野榜' if self._gapTask else '双服暂缺，暂用打野榜')
+            datasets, status = None, ''
+            if lane != 'JUNGLE' and rows and payload.get('version'):
+                datasets, status = self.pairDatasets(patch_key(payload['version']))
+            shares = lane_shares(datasets[0]['championData'], enemies, lane) if datasets else None
+            opponent, basis = identify_opponent(session, enemies, self.enemyJungle.currentData(), rows, lane, shares)
+            lines.append(f'对位 {name(opponent)}（{basis}）' if opponent else '对位待确认')
             key = (self.regionComboBox.currentData(), self.tierComboBox.currentData(), lane,
                    opponent, payload.get('version')) if opponent and rows and payload.get('version') else None
             if key != self._duelKey:
@@ -390,13 +403,18 @@ class OpggWindow(OpggWindowBase):
                 if key and opgg.session and not opgg.session.closed:
                     self._duelSource = '查询对位中'
                     self._duelTask = asyncio.create_task(self.loadDuel(key))
+            pairs = None
+            if datasets:
+                pairs = team_fit(datasets, lane, session, allies, enemies, opponent, name)
+            if status:
+                lines.append(status)
             picks = recommend(lane, enemies, allies, tier_list.draftAvailability,
-                              tier_list.preferences, rows, name, opponent, self._duelRows if key else {})
-            header += f' · {len(picks)} 个候选'
+                              tier_list.preferences, rows, name, opponent, self._duelRows if key else {},
+                              pairs=pairs, inferred=basis.startswith('分路推测'))
             if rows:
                 source_name = {'global':'全球', 'kr':'韩服', 'cn':'国服', 'consensus':'国服'}.get(
                     self.regionComboBox.currentData(), '')
-                header += f' · 结合分路榜（{source_name}）'
+                lines.append(f'结合分路榜（{source_name}）')
             if key and self._duelSource:
                 lines.append(self._duelSource)
             if tier_list.draftAvailability.pickable is None:
@@ -406,8 +424,7 @@ class OpggWindow(OpggWindowBase):
         else:
             lines.append('等待对面锁定英雄')
         self.showMasterPicks(picks)
-        self.masterLabel.setText(' · '.join([header, *lines]))
-        self.masterLabel.show()
+        self.masterLabel.present(lane, lane_text, len(enemies), assigned, ' · '.join(lines))
         if self.masterLabel.isVisible() and not self.isMinimized():
             self.recordDraft(target, lane, [[p.hero, p.name] for p in picks])
 
@@ -470,6 +487,34 @@ class OpggWindow(OpggWindowBase):
         finally:
             self.reviewDialog.refresh.setEnabled(True)
 
+    def pairDatasets(self, version):
+        """Do not delay lane suggestions while the 30-day file loads."""
+        if not opgg.assetSession or opgg.assetSession.closed:
+            return None, ''
+        if version != self._pairVersion or (not self._pairTask and time.monotonic() >= self._pairRefreshAt):
+            if self._pairTask:
+                self._pairTask.cancel()
+            self._pairVersion, self._pairData = version, None
+            self._pairTask = asyncio.create_task(self.loadPairs(version))
+        if self._pairTask:
+            return None, '搭配读取中'
+        return self._pairData, '近30天搭配' if self._pairData else '搭配暂缺'
+
+    async def loadPairs(self, version):
+        try:
+            data = await opgg.draftGapDatasets(version)
+            if patch_key(data[0]['version']) != version:
+                raise ValueError('版本不一致')
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            data = None
+        if self._pairTask is asyncio.current_task() and not self._stopping:
+            self._pairData = data
+            self._pairRefreshAt = time.monotonic() + (900 if data else 60)
+            self._pairTask = None
+            self.refreshDraftMaster()
+
     def jungleSuggestions(self, session, allies, enemies, availability, name):
         tier = self.tierComboBox.currentData()
         if not opgg.session or opgg.session.closed:
@@ -483,12 +528,13 @@ class OpggWindow(OpggWindowBase):
         if not self._gapInputs:
             return [], self._gapStatus
         manual = self.enemyJungle.currentData()
-        original_order = self.jungleOrder.currentData() == 'original'
+        order = self.jungleOrder.currentData()
+        preferences = self.tierInterface.tierList.preferences if order == 'dynamic' else None
         picks, opponents = jungle_picks(self._gapInputs, session, allies, enemies, manual, availability, name,
-                                       original_order)
+                                       order == 'original', preferences=preferences)
         enemy = next((h for h, role in opponents if role == '1'), None)
         status = 'DraftGap ' + self._gapInputs[0]['version']
-        if not original_order:
+        if order == 'regional':
             status += ' · 国韩等权'
         if enemy:
             status += ' · 敌方打野' + ('（手动）' if enemy == manual else '（模型分路）') + name(enemy)
@@ -499,6 +545,9 @@ class OpggWindow(OpggWindowBase):
     async def loadJungleInputs(self, tier):
         try:
             inputs = await opgg.jungleDraftInputs(tier)
+            if (self.displayedRankingKey == self.__rankingKey() and self.modeComboBox.currentData() == 'ranked'
+                    and newer_patch((self._displayedTierPayload or {}).get('version'), inputs[0]['version'])):
+                raise ValueError('双服尚未同步到当前排行版本')
             status, ttl = '', 900
         except asyncio.CancelledError:
             return
@@ -534,15 +583,16 @@ class OpggWindow(OpggWindowBase):
             path = Path(pick.icon) if pick.icon else Path(gameIconCachePath('champion', pick.hero))
             if not path.is_file():
                 path = Path(gameIconCachePath('champion', pick.hero))
-            item = QListWidgetItem(f'{index}. {pick.name}　{pick.stats}\n{pick.reason}')
+            details = '\n'.join(filter(None, (pick.reason, pick.explanation or pick.familiarity)))
+            item = QListWidgetItem(f'{index}. {pick.name}　{pick.stats}\n{details}')
             item.setData(Qt.UserRole, pick.hero)
+            item.setData(PICK_ROLE, pick)
             item.setToolTip(item.text())
             item.setIcon(QIcon(str(path) if path.is_file() else 'app/resource/images/champion-0.png'))
             self.masterList.addItem(item)
             if not path.is_file() and pick.hero not in self._iconTasks and connector.lcuSess and opgg.assetSession:
                 self._iconTasks[pick.hero] = asyncio.create_task(self.loadMasterIcon(pick.hero))
-        self.masterList.setFixedHeight(min(180, 8 + sum(self.masterList.sizeHintForRow(i)
-                                                        for i in range(min(4, len(picks))))))
+        self.masterList.fitRows(picks)
         self.masterList.verticalScrollBar().setValue(scroll)
 
     async def loadMasterIcon(self, hero):
@@ -814,11 +864,6 @@ class OpggWindow(OpggWindowBase):
         self.vBoxLayout.addLayout(self.filterLayout)
         self.vBoxLayout.addWidget(self.statusBar)
         self.vBoxLayout.addWidget(self.draftPanel)
-        draftControls = QHBoxLayout()
-        draftControls.addWidget(self.enemyJungle)
-        draftControls.addWidget(self.jungleOrder)
-        draftControls.addStretch()
-        self.draftLayout.addLayout(draftControls)
         self.draftLayout.addWidget(self.ownGuide, 0, Qt.AlignLeft)
         self.draftLayout.addWidget(self.masterLabel)
         self.draftLayout.addWidget(self.masterList)
@@ -928,6 +973,8 @@ class OpggWindow(OpggWindowBase):
         self.personalButton.setEnabled(enabled)
 
     def onChampSelect(self, session, flow=None, follow_revision=None):
+        if self.draftFollow.phase in PLAYING and (flow or {}).get('phase') != 'ChampSelect':
+            return
         # Connector emits the LCU WebSocket event envelope, not just its data.
         if isinstance(session, dict) and session.get('eventType') == 'Delete':
             self.onGameStatus('None')
@@ -990,6 +1037,26 @@ class OpggWindow(OpggWindowBase):
     def onGameStatus(self, phase):
         if phase == 'ChampSelect':
             self.showDraftWindowOnce()
+        elif phase in PLAYING:
+            # setWindowFlags hides and re-shows a visible window. Hide first,
+            # before clearing the flag, so full-screen League keeps focus.
+            if self.draftFollow.phase not in PLAYING:
+                self.reviewDialog.hide()
+                self.hide()
+                self._draftWindowOpened = False
+                self.setStaysOnTopEnabled(False)
+                self.loadRevision += 1
+                self._pendingFilterToken = None
+                for task in (self._pairTask, self._gapTask, self._duelTask, *self._iconTasks.values()):
+                    if task:
+                        task.cancel()
+                self._pairTask = self._gapTask = self._duelTask = None
+                for task in tuple(self._loadTasks):
+                    task.cancel()
+                self._loadTasks.clear()
+                if self.stackedWidget.currentWidget() is self.waitingInterface:
+                    self.setCurrentInterface(self.tierInterface)
+                    self.setAutoRefreshEnabled(True)
         elif self._draftWindowOpened:
             self._draftWindowOpened = False
             self.setStaysOnTopEnabled(False)
@@ -1166,14 +1233,16 @@ class OpggWindow(OpggWindowBase):
             return await self.__loadAndSwitchTo(current, to)
         except asyncio.CancelledError:
             # qasync's older slot wrapper reports CancelledError as an unhandled
-            # callback exception. Quiet only our own shutdown cancellations.
-            if not self._stopping:
+            # callback exception. Handle cancellations on game start and exit.
+            if not self._stopping and task in self._loadTasks:
                 raise
         finally:
             self._loadTasks.discard(task)
 
     def stop(self):
         self._stopping = True
+        if self._pairTask:
+            self._pairTask.cancel()
         if self._gapTask:
             self._gapTask.cancel()
         if self.reviewTask:
@@ -1208,10 +1277,22 @@ class OpggWindow(OpggWindowBase):
         # filterLock only batches synchronous selector changes, never network waits.
         self.setAutoRefreshEnabled(True)
         cache_key = self.__rankingKey() if to is self.tierInterface else None
-        if to is not self.tierInterface or self.displayedRankingKey != cache_key:
+        if to is not self.tierInterface:
             self.setCurrentInterface(self.waitingInterface)
-            self.rankStatus.setText('正在读取排行…' if to is self.tierInterface else '正在读取攻略…')
-        cached = await asyncio.to_thread(self.rankingCache.get, cache_key) if cache_key else None
+            self.rankStatus.setText('正在读取攻略…')
+        cached = None
+        if cache_key:
+            # Keep the table in place for fast local hits. Only show the
+            # full loading page on a miss or if disk I/O is noticeably slow.
+            self.rankStatus.setText('正在读取排行…')
+            def show_waiting():
+                if self.__requestCurrent(revision, selection) and self.displayedRankingKey != cache_key:
+                    self.setCurrentInterface(self.waitingInterface)
+            delay = asyncio.get_running_loop().call_later(.08, show_waiting)
+            try:
+                cached = await asyncio.to_thread(self.rankingCache.get, cache_key)
+            finally:
+                delay.cancel()
         if not self.__requestCurrent(revision, selection):
             return
         if cached:
@@ -1226,22 +1307,19 @@ class OpggWindow(OpggWindowBase):
             self.rankingLoadedAt = cached['storedAt']
             self.__setRankingStatus('缓存 ' + stamp + ' · 正在更新',
                 '当前筛选条件的本地缓存；统计日期和数据版本见右上角。')
-        else:
+        elif cache_key:
             self.setCurrentInterface(self.waitingInterface)
-            self.rankStatus.setText('正在读取排行…' if to is self.tierInterface else '正在读取攻略…')
+            self.rankStatus.setText('正在读取排行…')
 
         try:
             # 尝试刷新当前的界面
             loaded_selection = await self.__updateInterface(to, revision)
 
             # 让转圈消失，显示界面
-            if self.__requestCurrent(revision, loaded_selection or selection):
+            if to is self.buildInterface and self.__requestCurrent(revision, loaded_selection or selection):
                 self.setCurrentInterface(to)
                 self.rankStatus.setText('已读取 · ' + datetime.now().strftime('%H:%M'))
                 self.rankStatus.setToolTip('统计日期和数据版本见右上角；刷新可重新请求数据。')
-                if to is self.tierInterface:
-                    self.rankingLoadedAt = time.time()
-                    self._rankingStatus = (self.rankStatus.text(), self.rankStatus.toolTip())
         except Exception as e:
             if not self.__requestCurrent(revision, selection):
                 return
@@ -1290,14 +1368,16 @@ class OpggWindow(OpggWindowBase):
             fraction=analysis.fraction.currentData(), only_strong=analysis.strongOnly.isChecked(),
             strict=analysis.strict.isChecked() and self.regionComboBox.currentData() == 'consensus')
 
-    def __applyTierPayload(self, payload, revision, selection, *, force=False):
+    def __applyTierPayload(self, payload, revision, selection, *, force=False, from_service=False):
         if not self.__requestCurrent(revision, selection):
             return False
         key = self.__rankingKey()
         if not force and self.displayedRankingKey == key and self._displayedTierPayload == payload:
             self.__setVersionLabel(payload)
             return True
-        data = copy.deepcopy(payload)
+        # Disk snapshots are decoded into private objects. Network payloads
+        # are shared by the service's LRU and need their own copy.
+        data = copy.deepcopy(payload) if from_service else payload
         mode = self.modeComboBox.currentData()
         self.__configureMode(mode, self.regionComboBox.currentData())
         if data.get('source') == 'rift-analysis':
@@ -1307,6 +1387,15 @@ class OpggWindow(OpggWindowBase):
             rows = data['data'][self.positionComboBox.currentData()] if mode == 'ranked' else data['data']
             self.tierInterface.tierList.updateList(rows, context=key)
         self.__setVersionLabel(data)
+        previous = (self._gapInputs[0].get('version') if self._gapInputs
+                    else (self._displayedTierPayload or {}).get('version'))
+        if mode == 'ranked' and newer_patch(data.get('version'), previous):
+            # A ranking rollover should not wait out the previous jungle TTL.
+            opgg.invalidateRanking('kr', 'ranked', self.tierComboBox.currentData())
+            self._gapRefreshAt = 0
+            if self._gapTask:
+                self._gapTask.cancel()
+                self._gapTask = None
         self.displayedRankingKey = key
         self._displayedTierPayload = data
         self.refreshDraftMaster()
@@ -1323,7 +1412,12 @@ class OpggWindow(OpggWindowBase):
         invalidate = getattr(opgg, 'invalidateRanking', None)
         if invalidate:
             invalidate(region, mode, tier)
+        if mode == 'ranked':
+            self._gapRefreshAt = self._pairRefreshAt = 0
+            self._duelKey = None
         await self.updateAndSwitchTo(self.tierInterface, self.tierInterface)
+        if mode == 'ranked':
+            self.refreshDraftMaster()
 
     def __requestCurrent(self, revision, selection):
         return (revision is None or revision == self.loadRevision) and selection == self.__filterKey()
@@ -1388,8 +1482,13 @@ class OpggWindow(OpggWindowBase):
         fetched_at = time.time()
         if not self.__requestCurrent(revision, selection):
             return
-        if not self.__applyTierPayload(data, revision, selection):
+        if not self.__applyTierPayload(data, revision, selection, from_service=True):
             return
+        # Display a cold result immediately, before persisting/pruning on disk.
+        self.setCurrentInterface(self.tierInterface)
+        self.rankingLoadedAt = fetched_at
+        self.__setRankingStatus('已读取 · ' + datetime.now().strftime('%H:%M'),
+                                '统计日期和数据版本见右上角；刷新可重新请求数据。')
         await asyncio.to_thread(self.rankingCache.put, cache_key, data, fetched_at=fetched_at)
 
     async def __updateBuildInterface(self, revision=None):

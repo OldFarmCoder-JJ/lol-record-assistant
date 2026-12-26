@@ -11,6 +11,7 @@ from app.lol.tools import ToolsTranslator, createAndSetRunePage
 from app.components.animation_frame import (ColorAnimationFrame,
                                             NoBorderColorAnimationFrame, CardWidget)
 from app.components.transparent_button import PrimaryButton
+from app.components.tactical_scroll import TacticalScroll
 from app.components.champion_icon_widget import RoundIcon, RoundedLabel
 from app.common.style_sheet import StyleSheet
 from app.common.qfluentwidgets import (SmoothScrollArea, IconWidget, isDarkTheme,
@@ -43,6 +44,7 @@ class BuildInterface(QFrame):
         self.vBoxLayout = QVBoxLayout(self)
 
         self.scrollArea = SmoothScrollArea()
+        self.wheel = TacticalScroll(self.scrollArea, self.scrollArea.delegate)
         self.scrollWidget = QWidget()
         self.scrollLayout = QVBoxLayout()
 
@@ -107,6 +109,7 @@ class BuildInterface(QFrame):
         return self.championId
 
     def updateInterface(self, data: dict):
+        self.wheel.stop()
         mayhem = bool(data.get('mayhem'))
         national = bool(data.get('nationalRift'))
         self.mayhemBuild.setVisible(mayhem)

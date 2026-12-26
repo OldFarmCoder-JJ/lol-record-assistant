@@ -1,7 +1,6 @@
 import sys
 import traceback
 import time
-import copy
 from pathlib import Path
 
 import pyperclip
@@ -24,7 +23,7 @@ from app.view.search_interface import SearchInterface
 from app.view.game_info_interface import GameInfoInterface
 from app.view.auxiliary_interface import AuxiliaryInterface
 from app.view.opgg_window import OpggWindow
-from app.common.util import github, lolProcesses, getLoLPathByRegistry
+from app.common.util import github, lolProcesses, getLoLPathByRegistry, hasLolClient
 from app.components.avatar_widget import NavigationAvatarWidget
 from app.components.temp_system_tray_menu import TmpSystemTrayMenu
 from app.common.icons import Icon
@@ -38,6 +37,7 @@ from app.lol.exceptions import (SummonerGamesNotFound, RetryMaximumAttempts,
                                 SummonerNotFound, SummonerNotInGame, SummonerRankInfoNotFound)
 from app.lol.listener import (LolProcessExistenceListener, StoppableThread)
 from app.lol.connector import connector
+from app.lol.game_session import GameFocusLog, PLAYING, IDLE, maintenanceAllowed
 from app.lol.tools import (parseAllyGameInfo, parseGameInfoByGameflowSession,
                            getAllyOrderByGameRole, getTeamColor, autoBan, autoPick,
                            autoComplete, autoSwap, autoTrade, ChampionSelection,
@@ -89,7 +89,12 @@ class MainWindow(FluentWindow):
 
         self.currentSummoner = None
 
-        self.isGaming = False
+        self._phase = None
+        self._gameLoad = None
+        self._reconnectTask = None
+        self.focusLog = GameFocusLog(self)
+        cfg.logGameFocus.valueChanged.connect(
+            lambda enabled: self.focusLog.setEnabled(enabled and self._phase in PLAYING))
         self.isTrayExit = False
         self.championSelection = ChampionSelection()
 
@@ -104,27 +109,22 @@ class MainWindow(FluentWindow):
         self.__initListener()
         logger.critical("Seraphine initialized", TAG)
 
-        if not cfg.get(cfg.enableSilent) or not QSystemTrayIcon.isSystemTrayAvailable():
+        try:
+            _, playing = lolProcesses()
+        except OSError:
+            playing = False
+        if not QSystemTrayIcon.isSystemTrayAvailable() or (
+                not cfg.get(cfg.enableSilent) and not (playing and cfg.get(cfg.enableGameStartMinimize))):
             self.show()
 
     def __initConfig(self):
-        folder = cfg.get(cfg.lolFolder)
-
-        isEmptyList = folder == []
-        isEmptyStr = folder == str(Path("").absolute()).replace(
-            "\\", "/") or folder == ""
-
-        if isEmptyList or isEmptyStr:
-            path = getLoLPathByRegistry()
-
-            if not path:
-                return
-
-            cfg.set(cfg.lolFolder, [path])
-            return
-
-        if type(folder) is str:
-            cfg.set(cfg.lolFolder, [folder])
+        folders = cfg.get(cfg.lolFolder)
+        if isinstance(folders, str):
+            folders = [folders] if folders and Path(folders) != Path.cwd() else []
+            cfg.set(cfg.lolFolder, folders)
+        if not folders or not hasLolClient(folders[0]):
+            folder = next((path for path in folders[1:] if hasLolClient(path)), None)
+            self.__setLolInstallFolder(folder or getLoLPathByRegistry())
 
     def __initInterface(self):
         self.__lockInterface()
@@ -189,7 +189,7 @@ class MainWindow(FluentWindow):
             3, NavigationItemPosition.BOTTOM)
 
         self.avatarWidget = NavigationAvatarWidget(
-            avatar="app/resource/images/logo.png", name=self.tr("Start LOL"))
+            avatar="app/resource/images/logo.png", name=self.startInterface.launchLabel)
         self.navigationInterface.addWidget(
             routeKey="avatar",
             widget=self.avatarWidget,
@@ -210,8 +210,10 @@ class MainWindow(FluentWindow):
         self.startInterface.searchRequested.connect(self.__switchToSearchInterface)
         self.startInterface.careerRequested.connect(
             lambda: self.currentSummoner and self.__switchToCareerInterface(self.currentSummoner['puuid']))
-        self.startInterface.tacticsRequested.connect(self.showOpggWindow)
+        self.startInterface.tacticsRequested.connect(lambda: self.openTacticalPage(self.opggWindow.rankButton))
+        self.startInterface.historyRequested.connect(lambda: self.openTacticalPage(self.opggWindow.personalButton))
         self.startInterface.settingsRequested.connect(self.settingInterface.lolFolderCard.button.click)
+        self.processListener.weGameFound.connect(self.__onWeGameFound)
         # From listener:
         signalBus.lolClientStarted.connect(self.__onLolClientStarted)
         signalBus.lolClientEnded.connect(self.__onLolClientEnded)
@@ -329,6 +331,10 @@ class MainWindow(FluentWindow):
     def __startUpdateCheck(self, manual=True):
         if self.checkUpdateThread.isRunning() or (not manual and not cfg.get(cfg.enableCheckUpdate)):
             return
+        if not self.canUpdate():
+            if manual:
+                InfoBar.info('检查更新', '请在对局结束后回到大厅再检查更新。', parent=self)
+            return
         self._manualUpdateCheck = manual
         self.settingInterface.checkNowCard.button.setEnabled(False)
         self.settingInterface.checkNowCard.button.setText("检查中…")
@@ -396,10 +402,14 @@ class MainWindow(FluentWindow):
         )
 
     def __onShowUpdateMessageBox(self, info):
-        msgBox = UpdateMessageBox(info, self.window())
+        if not self.canUpdate():
+            return
+        msgBox = UpdateMessageBox(info, self.window(), canUpdate=self.canUpdate)
         msgBox.exec()
 
     def __onShowNoticeMessageBox(self, msg):
+        if not self.canUpdate():
+            return
         msgBox = NoticeMessageBox(msg, self.window())
         msgBox.exec()
 
@@ -475,8 +485,14 @@ class MainWindow(FluentWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        # Silent startup should never open a modal notice over the desktop.
-        if getattr(self, '_pendingChecks', False):
+        self.__runPendingChecks()
+
+    def canUpdate(self):
+        return maintenanceAllowed(self._phase)
+
+    def __runPendingChecks(self):
+        if (getattr(self, '_pendingChecks', False) and self.isVisible()
+                and not self.isMinimized() and self.canUpdate()):
             self._pendingChecks = False
             self.__startUpdateCheck(manual=False)
             self.checkNoticeThread.start()
@@ -504,10 +520,10 @@ class MainWindow(FluentWindow):
         await self.__changeCareerToCurrentSummoner()
         await self.__updateAvatarIconName()
 
-        folder, status = await asyncio.gather(connector.getInstallFolder(),
-                                              connector.getGameStatus())
+        folder = await connector.getInstallFolder()
 
-        self.__setLolInstallFolder(folder)
+        if self.__setLolInstallFolder(folder):
+            self.startInterface.pathComboBox.setCurrentIndex(0)
 
         asyncio.create_task(self.auxiliaryFuncInterface.initChampionList())
 
@@ -517,7 +533,9 @@ class MainWindow(FluentWindow):
         aramInitT = asyncio.create_task(AramBuff.checkAndUpdate())
         championsInit = asyncio.create_task(ChampionAlias.checkAndUpdate())
 
-        asyncio.create_task(self.opggWindow.initWindow())
+        status = await connector.getGameStatus()
+        if status not in PLAYING:
+            asyncio.create_task(self.opggWindow.initWindow())
         self.opggWindow.setHomeInterfaceEnabled(False)
 
         # ---- 240413 ---- By Hpero4
@@ -550,8 +568,9 @@ class MainWindow(FluentWindow):
         if self.currentSummoner:
             name = self.currentSummoner.get("gameName") or self.currentSummoner.get("displayName")
             self.startInterface.hideLoadingPage(name)
+        if status != self._phase or (status in PLAYING and not self._gameLoad):
+            signalBus.gameStatusChanged.emit(status)
         await asyncio.gather(championsInit, aramInitT)
-        await self.__onGameStatusChanged(status)
 
         # Note 如果你希望测试大乱斗的数据弹框, 参考这个 -- By Hpero4
         # self.careerInterface.icon.aramInfo = AramBuff.getInfoByChampionId(75)
@@ -578,6 +597,7 @@ class MainWindow(FluentWindow):
     @asyncSlot()
     async def __onLolClientEnded(self):
         logger.critical("League of Legends client ended", TAG)
+        self.__setPhase(None)
 
         if self.searchInterface.gameLoadingTask:
             self.searchInterface.puuid = 0
@@ -600,6 +620,7 @@ class MainWindow(FluentWindow):
 
         self.checkAndSwitchTo(self.startInterface)
         self.__lockInterface()
+        self.__runPendingChecks()
 
     async def __updateAvatarIconName(self):
         if self.currentSummoner:
@@ -624,11 +645,11 @@ class MainWindow(FluentWindow):
 
             except:
                 icon = "app/resource/images/logo.png"
-                name = self.tr("Start LOL")
+                name = self.startInterface.launchLabel
                 self.avatarWidget.setToolTip("")
         else:
             icon = "app/resource/images/logo.png"
-            name = self.tr("Start LOL")
+            name = self.startInterface.launchLabel
             self.avatarWidget.setToolTip("")
 
         self.avatarWidget.avatar = QImage(icon).scaled(
@@ -637,17 +658,27 @@ class MainWindow(FluentWindow):
 
         self.avatarWidget.repaint()
 
-    def __setLolInstallFolder(self, folder: str):
-        folder = folder.replace("\\", "/")
-        folder = folder.replace("LeagueClient", "TCLS")
-        folder = f"{folder[:1].upper()}{folder[1:]}"
+    def __onWeGameFound(self, path):
+        cfg.set(cfg.weGamePath, path)
+        self.startInterface.setWeGamePath(Path(path))
+        if not self.isClientProcessRunning:
+            self.avatarWidget.name = self.startInterface.launchLabel
+            self.avatarWidget.update()
 
-        current: list = cfg.get(cfg.lolFolder)
-
-        if folder.lower() not in [item.lower() for item in current]:
-            new = copy.deepcopy(current)
-            new.append(folder)
-            cfg.set(cfg.lolFolder, new)
+    def __setLolInstallFolder(self, folder: str) -> bool:
+        if not folder:
+            return False
+        path = Path(folder)
+        if path.name.casefold() == 'leagueclient' and hasLolClient(path.parent / 'TCLS'):
+            path = path.parent / 'TCLS'
+        elif hasLolClient(path / 'TCLS'):
+            path = path / 'TCLS'
+        if not hasLolClient(path):
+            return False
+        # Other features also use the first folder to locate the current game's resources.
+        current = cfg.get(cfg.lolFolder)
+        cfg.set(cfg.lolFolder, [path.as_posix()] + [item for item in current if Path(item) != path])
+        return True
 
     @asyncSlot(dict)
     async def __onCurrentSummonerProfileChanged(self, data: dict):
@@ -671,7 +702,8 @@ class MainWindow(FluentWindow):
             logger.warning(f'Could not check for an existing client: {error}', TAG)
             return
         if not clients:
-            self.startInterface.launchClient()
+            # Keep the opt-in automatic game launch independent of the manual WeGame button.
+            self.startInterface.launchLolDirectly()
 
     def __onAvatarWidgetClicked(self):
         if not self.isClientProcessRunning:
@@ -687,8 +719,14 @@ class MainWindow(FluentWindow):
         if index < 0 or index == view.currentIndex():
             return
         motion = animations_enabled() and self.isVisible()
-        view.aniInfos[index].deltaY = 10 if motion else 0
-        view.setCurrentIndex(index, duration=160 if motion else 0, easingCurve=QEasingCurve.OutCubic)
+        # A fast second click can interrupt Fluent's previous slide mid-frame.
+        # Finish it before reusing a page, so offsets never accumulate.
+        for info in view.aniInfos:
+            if info.ani.state() == info.ani.Running:
+                info.ani.setCurrentTime(info.ani.duration())
+                break
+        view.aniInfos[index].deltaY = 6 if motion else 0
+        view.setCurrentIndex(index, duration=130 if motion else 0, easingCurve=QEasingCurve.OutCubic)
 
     def checkAndSwitchTo(self, interface):
         index = self.stackedWidget.indexOf(interface)
@@ -706,7 +744,7 @@ class MainWindow(FluentWindow):
         self.auxiliaryFuncInterface.setEnabled(False)
 
     def __terminateListeners(self):
-        self.processListener.terminate()
+        self.processListener.stop()
         self.checkUpdateThread.terminate()
         self.checkNoticeThread.terminate()
 
@@ -759,10 +797,25 @@ class MainWindow(FluentWindow):
         self.checkAndSwitchTo(self.careerInterface)
         await self.careerInterface.updateInterface(puuid=puuid)
 
+    def __setPhase(self, status):
+        entering = status in PLAYING and self._phase not in PLAYING
+        self._phase = status
+        self.focusLog.setEnabled(status in PLAYING and cfg.get(cfg.logGameFocus))
+        if entering and cfg.get(cfg.enableGameStartMinimize) and self.isVisible() and not self.isMinimized():
+            self.showMinimized()
+        if status != 'Reconnect' and self._reconnectTask:
+            self._reconnectTask.cancel()
+            self._reconnectTask = None
+        if status not in PLAYING and self._gameLoad:
+            self._gameLoad.cancel()
+            self._gameLoad = None
+
     @asyncSlot(str)
     async def __onGameStatusChanged(self, status):
+        self.__setPhase(status)
         title = None
-        isGaming = False
+        if status in IDLE:
+            self.__runPendingChecks()
 
         logger.critical(f"Client gameflow phase changed: {status}", TAG)
 
@@ -783,18 +836,12 @@ class MainWindow(FluentWindow):
                 title = title + " - " + mapSide
 
             await self.__onChampionSelectBegin()
-        elif status == 'GameStart':
+        elif status in ('GameStart', 'InProgress'):
             title = self.tr("Gaming")
-            await self.__onGameStart()
-            isGaming = True
-        elif status == 'InProgress':
-            title = self.tr("Gaming")
-
-            # 重连或正常进入游戏 (走 GameStart), 不需要更新数据
-            if not self.isGaming:
-                await self.__onGameStart()
-            isGaming = True
-        elif status == 'WaitingForStatus':
+            # Both events can arrive while the same session GET is in flight.
+            if self._gameLoad is None and self.currentSummoner:
+                self._gameLoad = asyncio.create_task(self.__loadGameOnce())
+        elif status in ('WaitingForStats', 'WaitingForStatus'):
             title = self.tr("Waiting for status")
         elif status == 'EndOfGame':
             title = self.tr("End of game")
@@ -816,10 +863,15 @@ class MainWindow(FluentWindow):
             title = self.tr("Waiting reconnect")
             await self.__onReconnect()
 
-        self.isGaming = isGaming
-
-        if title != None:
+        if title is not None and self._phase == status:
             self.setWindowTitle("Seraphine - " + title)
+
+    async def __loadGameOnce(self):
+        try:
+            await self.__onGameStart()
+        except Exception as error:
+            self._gameLoad = None
+            logger.exception('Could not load game details', error, TAG)
 
     async def __onMatchMade(self):
         if not cfg.get(cfg.enableAutoAcceptMatching):
@@ -839,16 +891,20 @@ class MainWindow(FluentWindow):
         asyncio.create_task(accept())
 
     async def __onReconnect(self):
-        if not cfg.get(cfg.enableAutoReconnect):
+        if not cfg.get(cfg.enableAutoReconnect) or (
+                self._reconnectTask and not self._reconnectTask.done()):
             return
 
         async def reconnect():
-            while await connector.getGameStatus() == "Reconnect":
-                # 掉线立刻重连会无效
-                await asyncio.sleep(.3)
+            delay = .3
+            while self._phase == 'Reconnect':
+                await asyncio.sleep(delay)
+                if await connector.getGameStatus() != 'Reconnect':
+                    return
                 await connector.reconnect()
+                delay = min(delay * 2, 5)
 
-        asyncio.create_task(reconnect())
+        self._reconnectTask = asyncio.create_task(reconnect())
 
     # 进入英雄选择界面时触发
     async def __onChampionSelectBegin(self):
@@ -873,6 +929,8 @@ class MainWindow(FluentWindow):
     # 英雄选择时，英雄改变 / 楼层改变时触发
     @asyncSlot(dict)
     async def __onChampSelectChanged(self, data):
+        if self._phase in PLAYING:
+            return
         data = data['data']
 
         phase = {
@@ -972,6 +1030,10 @@ class MainWindow(FluentWindow):
         # 先画框再加载对局 否则快速切换(如筛选或换人)会导致找不到widget -- By Hpero4
         self.searchInterface.waitingForDrawSelect(gameId)
         await self.searchInterface.updateGameDetailView(gameId, self.careerInterface.puuid)
+
+    def openTacticalPage(self, button):
+        button.click()
+        self.showOpggWindow()
 
     def showOpggWindow(self):
         self.opggWindow.show()

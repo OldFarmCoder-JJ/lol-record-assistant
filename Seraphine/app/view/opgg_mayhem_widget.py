@@ -14,6 +14,7 @@ from app.common.qfluentwidgets import (SearchLineEdit, ComboBox, PushButton, Tab
 from app.components.animation_frame import CardWidget
 from app.lol.hextech_live import grade_label
 from qfluentwidgets.components.widgets.table_view import TableItemDelegate
+from app.components.tactical_scroll import TacticalScroll
 
 
 class _TierItem(QTableWidgetItem):
@@ -124,6 +125,7 @@ class MayhemBuildWidget(QWidget):
         self.layout.addWidget(self.countLabel)
         self.countLabel.setStyleSheet('color: #a5b3cd;')
         self.table = TableWidget()
+        self.wheel = TacticalScroll(self.table, self.table.scrollDelagate)
         self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels(['强化符文', '品质', '评级', '推荐排名', '选取率'])
         self.table.setItemDelegate(_MayhemDelegate(self.table))
@@ -207,6 +209,7 @@ class MayhemBuildWidget(QWidget):
             self.iconTimer.stop()
 
     def updateWidget(self, data):
+        self.wheel.stop()
         self.iconTimer.stop()
         self._resolvedIcons.clear()
         self._iconData = {a['id']: a for a in data['augments']}

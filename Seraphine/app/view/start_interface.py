@@ -1,18 +1,21 @@
-from PyQt5.QtCore import Qt, pyqtSignal, QEasingCurve, QVariantAnimation, QRectF
-from PyQt5.QtGui import QPainter, QPainterPath, QColor
+import os
+
+from PyQt5.QtCore import Qt, pyqtSignal, QEasingCurve, QVariantAnimation, QRectF, QFileInfo, QSize
+from PyQt5.QtGui import QPainter, QPainterPath, QColor, QIcon, QPixmap
 from PyQt5.QtSvg import QSvgRenderer
 from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QWidget, QVBoxLayout,
-                             QFrame, QPushButton, QSizePolicy)
+                             QFrame, QPushButton, QSizePolicy, QFileIconProvider)
 
 from app.common.qfluentwidgets import (InfoBar, InfoBarPosition, PushButton, PrimaryPushButton,
                                        LineEdit, ComboBox, TransparentPushButton)
 from app.common.qt_runtime import animations_enabled
 from app.components.seraphine_interface import SeraphineInterface
 
-from app.common.config import cfg
+from app.common.config import cfg, VERSION
 from app.common.style_sheet import StyleSheet
 from app.common.icons import Icon
 from app.common.util import launchLolClient, lolProcesses
+from app.common.wegame import findWeGame
 from app.common.signals import signalBus
 from app.components.message_box import ChangeClientMessageBox
 
@@ -22,10 +25,11 @@ class RiftBanner(QFrame):
         super().__init__()
         self.setFixedHeight(196)
         self.scene = QSvgRenderer('app/resource/images/rift-horizon.svg', self)
+        self._art = None
         self.reveal = QVariantAnimation(self)
         self.reveal.setStartValue(0.0)
         self.reveal.setEndValue(1.0)
-        self.reveal.setDuration(340)
+        self.reveal.setDuration(240)
         self.reveal.setEasingCurve(QEasingCurve.OutCubic)
         self.reveal.valueChanged.connect(lambda _: self.update())
         self.firstShow = True
@@ -37,8 +41,7 @@ class RiftBanner(QFrame):
             self.animate()
 
     def animate(self):
-        self.reveal.stop()
-        if self.isVisible() and animations_enabled():
+        if self.isVisible() and animations_enabled() and not self.reveal.state():
             self.reveal.start()
 
     def hideEvent(self, event):
@@ -46,6 +49,15 @@ class RiftBanner(QFrame):
         super().hideEvent(event)
 
     def paintEvent(self, event):
+        # The scene never changes during the slide. Rasterize once per DPI.
+        scale = self.devicePixelRatioF()
+        if self._art is None or self._art.devicePixelRatioF() != scale:
+            self._art = QPixmap(QSize(680, 196) * scale)
+            self._art.setDevicePixelRatio(scale)
+            self._art.fill(Qt.transparent)
+            scenePainter = QPainter(self._art)
+            self.scene.render(scenePainter, QRectF(0, 0, 680, 196))
+            scenePainter.end()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         shape = QPainterPath()
@@ -53,20 +65,22 @@ class RiftBanner(QFrame):
         painter.fillPath(shape, QColor('#102d42'))
         painter.setClipPath(shape)
         progress = self.reveal.currentValue() if self.reveal.state() == self.reveal.Running else 1
-        painter.setOpacity(.55 + .45 * progress)
-        offset = 14 * (1 - progress)
-        self.scene.render(painter, QRectF(self.width() - 680 + offset, 0, 680, 196))
+        painter.setOpacity(.78 + .22 * progress)
+        offset = round(8 * (1 - progress))
+        painter.drawPixmap(self.width() - 680 + offset, (self.height() - 196) // 2, self._art)
 
 
 class StartInterface(SeraphineInterface):
     searchRequested = pyqtSignal(str)
     careerRequested = pyqtSignal()
+    historyRequested = pyqtSignal()
     tacticsRequested = pyqtSignal()
     settingsRequested = pyqtSignal()
 
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
         self.loading = True
+        self.weGamePath = findWeGame(cfg.get(cfg.weGamePath))
         self.setWidgetResizable(True)
         page = QWidget()
         page.setObjectName("homePage")
@@ -79,6 +93,10 @@ class StartInterface(SeraphineInterface):
         title = QLabel("对局大厅")
         title.setObjectName("pageTitle")
         header.addWidget(title)
+        version = QLabel(f'v{VERSION}')
+        version.setObjectName('appVersion')
+        header.addSpacing(6)
+        header.addWidget(version, alignment=Qt.AlignVCenter)
         header.addStretch()
         self.directoryButton = TransparentPushButton(Icon.FOLDER, "游戏目录")
         self.directoryButton.setCheckable(True)
@@ -96,6 +114,7 @@ class StartInterface(SeraphineInterface):
         self.connectionHint.setObjectName("connectionHint")
         self.connectionHint.setTextFormat(Qt.PlainText)
         self.pushButton = QPushButton()
+        self.pushButton.setIconSize(QSize(20, 20))
         self.pushButton.setObjectName("launchButton")
         self.pushButton.setCursor(Qt.PointingHandCursor)
         self.pushButton.clicked.connect(self.__onPushButtonClicked)
@@ -119,6 +138,10 @@ class StartInterface(SeraphineInterface):
         self.settingsButton.clicked.connect(self.settingsRequested)
         directory.addWidget(self.pathComboBox, 1)
         directory.addWidget(self.settingsButton)
+        self.directButton = PushButton("直接启动英雄联盟")
+        self.directButton.clicked.connect(self.launchLolDirectly)
+        directory.addWidget(self.directButton)
+        self.directButton.setVisible(bool(self.weGamePath))
         layout.addWidget(self.directory)
 
         layout.addSpacing(10)
@@ -144,15 +167,36 @@ class StartInterface(SeraphineInterface):
         shortcuts.setSpacing(10)
         self.careerButton = PushButton(Icon.PERSON, "我的生涯")
         self.careerButton.clicked.connect(self.careerRequested)
+        self.historyButton = PushButton(Icon.PAGE, "我的战绩")
+        self.historyButton.setToolTip("查看最近对局、英雄使用统计和 BP 推荐复盘")
+        self.historyButton.clicked.connect(self.historyRequested)
         self.tacticsButton = PushButton(Icon.TROPHY, "英雄排行与攻略")
         self.tacticsButton.clicked.connect(self.tacticsRequested)
-        for button in (self.careerButton, self.tacticsButton):
+        for button in (self.careerButton, self.historyButton, self.tacticsButton):
             button.setMinimumHeight(48)
-            shortcuts.addWidget(button)
+            shortcuts.addWidget(button, 1)
         layout.addLayout(shortcuts)
         layout.addStretch()
         StyleSheet.START_INTERFACE.apply(self)
         self.showLoadingPage()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.viewport().height() < 490
+        if not hasattr(self, 'banner') or getattr(self, '_compact', None) == compact:
+            return
+        self._compact = compact
+        layout = self.widget().layout()
+        if compact:
+            layout.setContentsMargins(24, 14, 24, 12)
+            layout.setSpacing(10)
+            self.banner.layout().setContentsMargins(24, 10, 20, 10)
+            self.banner.setFixedHeight(156)
+        else:
+            layout.setContentsMargins(36, 28, 36, 28)
+            layout.setSpacing(16)
+            self.banner.layout().setContentsMargins(30, 24, 24, 24)
+            self.banner.setFixedHeight(196)
 
     def setDirectoryExpanded(self, expanded):
         self.directoryButton.setText("收起目录" if expanded else "游戏目录")
@@ -165,7 +209,7 @@ class StartInterface(SeraphineInterface):
         self.pathComboBox.addItems(paths or [])
         if paths and selected in paths:
             self.pathComboBox.setCurrentText(selected)
-        if not paths:
+        if not paths and not self.weGamePath:
             self.directoryButton.setChecked(True)
 
     def updateSearchButton(self):
@@ -179,6 +223,7 @@ class StartInterface(SeraphineInterface):
         self.loading = not connected
         self.searchEdit.setPlaceholderText("输入召唤师名称" if connected else "可以先输入召唤师名称，登录后查询")
         self.careerButton.setEnabled(connected)
+        self.historyButton.setEnabled(connected)
         self.tacticsButton.setEnabled(connected)
         self.updateSearchButton()
         self.directoryButton.setVisible(not connected)
@@ -191,14 +236,46 @@ class StartInterface(SeraphineInterface):
         self.connectionTitle.setText("客户端已连接")
         self.connectionHint.setText(name or "可以查询战绩和查看英雄排行")
         self.pushButton.setText("切换客户端")
+        self.pushButton.setIcon(QIcon())
+        self.pushButton.setToolTip("")
+
+    @property
+    def launchLabel(self):
+        return "打开 WeGame" if self.weGamePath else "启动英雄联盟"
+
+    def setWeGamePath(self, path):
+        if self.weGamePath == path:
+            return
+        self.weGamePath = path
+        self.directButton.setVisible(bool(path))
+        if self.loading:
+            self.showLoadingPage()
 
     def showLoadingPage(self):
         self.setConnected(False)
         self.connectionTitle.setText("等待客户端连接")
-        self.connectionHint.setText("登录英雄联盟后，助手会自动连接。")
-        self.pushButton.setText("启动英雄联盟")
+        self.pushButton.setText(self.launchLabel)
+        if self.weGamePath:
+            self.connectionHint.setText("在 WeGame 中启动英雄联盟，登录后助手会自动连接。")
+            self.pushButton.setIcon(QFileIconProvider().icon(QFileInfo(str(self.weGamePath))))
+            self.pushButton.setToolTip(str(self.weGamePath))
+        else:
+            self.connectionHint.setText("登录英雄联盟后自动连接。打开一次 WeGame，助手会记住路径。")
+            self.pushButton.setIcon(QIcon())
+            self.pushButton.setToolTip("")
 
     def launchClient(self):
+        if not self.weGamePath:
+            self.launchLolDirectly()
+            return
+        try:
+            os.startfile(str(self.weGamePath), cwd=str(self.weGamePath.parent))
+        except OSError:
+            self.directoryButton.setChecked(True)
+            InfoBar.error("无法打开 WeGame", "请检查 WeGame 安装路径，或从游戏目录直接启动英雄联盟。",
+                          position=InfoBarPosition.BOTTOM_RIGHT, parent=self)
+
+    def launchLolDirectly(self):
         if self.pathComboBox.currentIndex() >= 0 and launchLolClient(self.pathComboBox.currentText()):
             self.__showStartLolSuccessInfo()
         else:

@@ -76,12 +76,14 @@ def prepareUpdate(archive_path, destination):
     return validatePayload(destination)
 
 
-def runUpdater(staging_dir):
+def runUpdater(staging_dir, checkIdle=None):
     root = installationDir()
     if root is None:
         raise ValueError('源码运行无需覆盖安装包。')
     staging = Path(staging_dir).resolve()
     validatePayload(staging)
+    if checkIdle:
+        checkIdle()
     script_source = Path(__file__).resolve().parents[1] / 'resource' / 'bin' / 'update_install.ps1'
     script = staging.parent / 'install.ps1'
     shutil.copyfile(script_source, script)

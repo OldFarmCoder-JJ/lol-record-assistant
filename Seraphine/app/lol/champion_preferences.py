@@ -10,6 +10,7 @@ class ChampionPreferences:
         self.folder = Path(folder)
         self.account = ''
         self.favorites = set()
+        self.ranked_lanes = {}
         self.recent = {'ranked': {}, 'mayhem': {}}
 
     def path(self):
@@ -22,6 +23,7 @@ class ChampionPreferences:
             return False
         self.account = account
         self.favorites = set()
+        self.ranked_lanes = {}
         self.recent = {'ranked': {}, 'mayhem': {}}
         if not account:
             return True
@@ -54,6 +56,7 @@ class ChampionPreferences:
 
     def set_recent(self, records):
         recent = {'ranked': {}, 'mayhem': {}}
+        lanes = {}
         if not self.account:
             records = []
         seen, mode_counts = set(), {'ranked': 0, 'mayhem': 0}
@@ -76,12 +79,17 @@ class ChampionPreferences:
             if mode_counts[mode] >= 20:
                 continue
             mode_counts[mode] += 1
-            summary = recent[mode].setdefault(hero, {'games': 0, 'wins': 0, 'losses': 0})
-            summary['games'] += 1
-            summary['wins'] += row.get('win') is True
-            summary['losses'] += row.get('win') is False
-        if recent == self.recent:
+            groups = [(recent[mode], hero)]
+            if mode == 'ranked' and row.get('lane') in ('TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'):
+                groups.append((lanes, (hero, row['lane'])))
+            for group, group_key in groups:
+                summary = group.setdefault(group_key, {'games': 0, 'wins': 0, 'losses': 0})
+                summary['games'] += 1
+                summary['wins'] += row.get('win') is True
+                summary['losses'] += row.get('win') is False
+        if recent == self.recent and lanes == self.ranked_lanes:
             return False
+        self.ranked_lanes = lanes
         self.recent = recent
         return True
 

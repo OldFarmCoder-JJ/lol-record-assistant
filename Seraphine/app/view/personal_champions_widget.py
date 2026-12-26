@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import time
 
-from PyQt5.QtCore import Qt, pyqtSignal, QEvent, QRectF
+from PyQt5.QtCore import Qt, pyqtSignal, QEvent, QRectF, QSize
 from PyQt5.QtGui import QIcon, QColor, QPixmap
 from PyQt5.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QStyledItemDelegate,
@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout,
 from app.common.qfluentwidgets import (BodyLabel, CaptionLabel, SegmentedWidget,
     ComboBox, PushButton, TableWidget, setCustomStyleSheet, isDarkTheme, qconfig)
 from app.common.config import LOCAL_PATH
+from app.components.tactical_scroll import TacticalScroll
 from app.lol.connector import connector, gameIconCachePath
 from app.lol.personal_history import PersonalHistory, aggregate, select_records, nonnegative_int
 from app.lol.champion_performance import champion_performance, sort_champions
@@ -53,6 +54,9 @@ class WinRateDelegate(QStyledItemDelegate):
         if option.state & QStyle.State_Selected:
             color = option.palette.highlightedText().color()
         painter.setPen(color)
+        font = opt.font
+        font.setPixelSize(13)
+        painter.setFont(font)
         text_rect = rect.adjusted(0, 0, 0, -6)
         rate = '—' if performance.win_rate is None else f'{performance.win_rate:.1f}%'
         painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, rate)
@@ -155,10 +159,10 @@ class PersonalChampionsWidget(QWidget):
 
         cards = QHBoxLayout()
         cards.setSpacing(8)
-        self.gamesCard = StatCard('当前范围 · 对局')
+        self.gamesCard = StatCard('对局数')
         self.resultsCard = StatCard('胜利 / 失败')
         self.winRateCard = StatCard('有效胜率')
-        self.heroesCard = StatCard('使用过的英雄')
+        self.heroesCard = StatCard('使用英雄数')
         for card in (self.gamesCard, self.resultsCard, self.winRateCard, self.heroesCard):
             cards.addWidget(card, 1)
         layout.addLayout(cards)
@@ -167,7 +171,9 @@ class PersonalChampionsWidget(QWidget):
         layout.addWidget(self.scope)
 
         self.table = TableWidget()
-        self.table.setItemDelegateForColumn(3, WinRateDelegate(self.table))
+        self.wheel = TacticalScroll(self.table, self.table.scrollDelagate)
+        self.winRateDelegate = WinRateDelegate(self.table)
+        self.table.setIconSize(QSize(22, 22))
         compact = 'QTableView::item { padding-left: 6px; padding-right: 6px; }'
         setCustomStyleSheet(self.table, compact, compact)
         self.table.setColumnCount(5)
@@ -308,9 +314,12 @@ class PersonalChampionsWidget(QWidget):
         lane = None if recent or mayhem else self.laneCombo.currentData()
         queues = QUEUE_SCOPES[self.queueCombo.currentData()]
         selected = select_records(records, queues, lane, recent_limit if recent else None)
+        self.wheel.stop()
         self.table.setUpdatesEnabled(False)
         try:
             self.table.clearContents()
+            # Leave the lane column with the table's normal hover/stripe painter.
+            self.table.setItemDelegateForColumn(3, None if recent else self.winRateDelegate)
             if recent:
                 self.renderRecent(selected)
             else:
@@ -328,13 +337,14 @@ class PersonalChampionsWidget(QWidget):
         self.winRateCard.setToolTip(f'{wins} 胜 / {losses} 负，{performance.games} 场有效对局。\n' + PERFORMANCE_RULES)
         self.heroesCard.value.setText(str(len({row['champion'] for row in selected if row.get('champion')})))
         scope = f'最近 {len(selected)} 场' + ('海斗' if mayhem else '排位') if recent else f'已读取范围 · {len(selected)} 场'
-        scope += f' · {wins} 胜 {losses} 负'
+        if not recent or (not mayhem and self.queueCombo.currentData() != 'ranked'):
+            scope += ' · ' + self.queueCombo.currentText()
         if remakes:
             scope += f' · {remakes} 重开'
         if unknown:
             scope += f' · {unknown} 场结果待确认'
-        if recent:
-            scope += ' · 全部分路'
+        if not mayhem:
+            scope += ' · ' + ('全部分路' if recent else self.laneCombo.currentText())
         self.scope.setText(scope)
         self.emptyLabel.setVisible(not selected)
         self.emptyLabel.setText('该范围暂无战绩\n切换队列或分路，或点击“刷新战绩”。' if records else
@@ -362,9 +372,8 @@ class PersonalChampionsWidget(QWidget):
         item.setData(Qt.UserRole, hero)
         item.setData(Qt.UserRole + 1, lane)
         self.requestIcon(hero)
-        path = self.icons.get(hero)
-        if path:
-            item.setIcon(QIcon(QPixmap(path)))
+        if hero in self.icons:
+            item.setIcon(self.icons[hero])
         return item
 
     def _cell(self, row, column, text, color=None, tooltip=''):
@@ -448,7 +457,7 @@ class PersonalChampionsWidget(QWidget):
             return
         cached = gameIconCachePath('champion', hero)
         if Path(cached).is_file():
-            self.icons[hero] = cached
+            self.icons[hero] = QIcon(QPixmap(cached))
             return
         try:
             self.iconTasks[hero] = asyncio.get_running_loop().create_task(self.loadIcon(hero))
@@ -461,8 +470,8 @@ class PersonalChampionsWidget(QWidget):
                 path = await self.icon_loader(hero)
             if not path:
                 return
-            self.icons[hero] = path
             icon = QIcon(QPixmap(path))
+            self.icons[hero] = icon
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
                 if item and item.data(Qt.UserRole) == hero:

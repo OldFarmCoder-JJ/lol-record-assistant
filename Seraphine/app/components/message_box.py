@@ -25,15 +25,19 @@ from app.common.config import VERSION, cfg, LOCAL_PATH, BETA
 from app.common.signals import signalBus
 from app.common.update import runUpdater, installationDir, prepareUpdate
 from app.lol.connector import connector
+from app.lol.game_session import IDLE
 from app.components.multi_champion_select import MultiChampionSelectWidget
 from app.components.multi_lol_path_setting import PathDraggableWidget
 from app.components.champion_icon_widget import RoundedLabel
 
 
 class UpdateMessageBox(MessageBoxBase):
-    def __init__(self, info, parent=None):
+    def __init__(self, info, parent=None, canUpdate=None):
         super().__init__(parent=parent)
         self.info = info
+        self.canUpdate = canUpdate
+        self.interrupted = False
+        signalBus.gameStatusChanged.connect(self.onPhase)
 
         self.myYesButton = QPushButton(
             self.tr("Update and Restart"), self.buttonGroup)
@@ -98,7 +102,17 @@ class UpdateMessageBox(MessageBoxBase):
         self.viewLayout.addWidget(self.infoLabel, alignment=Qt.AlignRight)
         self.viewLayout.addWidget(self.bar)
 
+    def onPhase(self, phase):
+        if phase not in IDLE:
+            self.interrupted = True
+            self.reject()
+
+    def checkIdle(self):
+        if self.interrupted or (self.canUpdate and not self.canUpdate()):
+            raise RuntimeError('对局期间暂停更新，请返回大厅后重试。')
+
     async def _downloadArchive(self, session, url, proxy, archive, expected):
+        self.checkIdle()
         digest = hashlib.sha256()
         async with session.get(url, proxy=proxy) as response:
             response.raise_for_status()
@@ -107,6 +121,8 @@ class UpdateMessageBox(MessageBoxBase):
             current = 0
             with archive.open('wb') as file:
                 async for chunk in response.content.iter_chunked(1024 * 1024):
+                    if self.interrupted:
+                        raise RuntimeError('对局期间已停止下载。')
                     file.write(chunk)
                     digest.update(chunk)
                     current += len(chunk)
@@ -125,6 +141,7 @@ class UpdateMessageBox(MessageBoxBase):
         self.infoLabel.setVisible(True)
         self.bar.setVisible(True)
         try:
+            self.checkIdle()
             parent = Path(LOCAL_PATH) / 'updates'
             parent.mkdir(parents=True, exist_ok=True)
             work = Path(tempfile.mkdtemp(prefix='pending-', dir=parent))
@@ -145,10 +162,12 @@ class UpdateMessageBox(MessageBoxBase):
                         raise
                     self.infoLabel.setText('Gitee 下载失败，正在切换至 GitHub…')
                     await self._downloadArchive(session, fallback, proxy, archive, expected)
+            self.checkIdle()
             self.infoLabel.setText('正在校验并准备更新…')
             payload = work / 'payload'
             await asyncio.get_running_loop().run_in_executor(None, prepareUpdate, archive, payload)
-            runUpdater(payload)
+            self.checkIdle()
+            await asyncio.to_thread(runUpdater, payload, self.checkIdle)
             self.infoLabel.setText('更新已就绪，正在重新启动…')
             signalBus.terminateListeners.emit()
             await asyncio.sleep(.2)

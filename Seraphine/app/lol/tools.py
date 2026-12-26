@@ -10,6 +10,7 @@ from PyQt5.QtCore import QObject
 from .exceptions import SummonerRankInfoNotFound
 from ..common.config import cfg
 from ..lol.connector import connector
+from ..lol.game_session import maintenanceAllowed
 from ..common.signals import signalBus
 
 
@@ -910,7 +911,7 @@ async def parseAllyGameInfo(session, currentSummonerId, queueID, useSGP=False):
             tasks = [getSummonerGamesInfoViaSGP(item, queueID, currentSummonerId)
                      for item in session['myTeam']]
             summoners = await asyncio.gather(*tasks)
-        except:
+        except Exception:
             tasks = [parseSummonerGameInfo(item, queueID, currentSummonerId)
                      for item in session['myTeam']]
             summoners = await asyncio.gather(*tasks)
@@ -962,7 +963,7 @@ async def parseGameInfoByGameflowSession(session, currentSummonerId, side, useSG
                      for item in team]
             summoners = await asyncio.gather(*tasks)
 
-        except:
+        except Exception:
             tasks = [parseSummonerGameInfo(item, queueId, currentSummonerId)
                      for item in team]
             summoners = await asyncio.gather(*tasks)
@@ -1905,6 +1906,7 @@ async def createAndSetRunePage(name, primaryId, secondaryId, perks):
 
 async def fixLCUWindowViaExe():
     zoom = await connector.getClientZoom()
-
-    ctypes.windll.shell32.ShellExecuteW(
-        None, "runas", "app\\resource\\bin\\fix_lcu_window.exe", f"{zoom}", None, 0)
+    if not maintenanceAllowed(await connector.getGameStatus()):
+        return False
+    return ctypes.windll.shell32.ShellExecuteW(
+        None, "runas", "app\\resource\\bin\\fix_lcu_window.exe", f"{zoom}", None, 0) > 32

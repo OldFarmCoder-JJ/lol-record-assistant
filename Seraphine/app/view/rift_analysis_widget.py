@@ -16,6 +16,7 @@ from app.lol.connector import connector
 from app.lol.tools import createAndSetRunePage
 from app.common.style_sheet import colorManager
 from qfluentwidgets.components.widgets.table_view import TableItemDelegate
+from app.components.tactical_scroll import TacticalScroll
 
 LANE_NAMES = {'TOP':'上路', 'JUNGLE':'打野', 'MID':'中路', 'ADC':'下路', 'SUPPORT':'辅助'}
 
@@ -155,6 +156,7 @@ class RiftAnalysisWidget(QWidget):
         rules.addWidget(self.count)
         rules.addWidget(self.detailsButton)
         self.table = TableWidget()
+        self.wheel = TacticalScroll(self.table, self.table.scrollDelagate)
         self.table.setItemDelegate(_RiftDelegate(self.table))
         self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels(['#     英雄', '国服', '全球', '韩服', '我方对位胜率'])
@@ -196,6 +198,7 @@ class RiftAnalysisWidget(QWidget):
         self.championChosen.emit(self.table.item(row, 0).data(Qt.UserRole))
 
     def updateData(self, data):
+        self.wheel.stop()
         self.data = data
         common = data['region'] == 'consensus'
         enemy = data['enemyId']

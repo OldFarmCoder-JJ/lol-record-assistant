@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication
 from app.lol.connector import connector
 from app.lol.draft_availability import DraftAvailability
 from app.view.opgg_window import OpggWindow
+from app.view.draft_board import PICK_ROLE
 
 app = QApplication([])
 window = OpggWindow()
@@ -46,6 +47,10 @@ def update(enemies, allies=(), hovered=(), banned=()):
 assert '等待' in update([], hovered=[11])
 text = update([23, 11, 222], [101, 51])
 assert '3名普攻手' in text and '墨菲特' in text and '补前排' in text, text
+pick = next(window.masterList.item(i).data(PICK_ROLE) for i in range(window.masterList.count())
+            if window.masterList.item(i).data(PICK_ROLE).hero == 54)
+assert '补前排' in pick.summary and '3名普攻手' in pick.summary and pick.metrics.base is None
+assert not window.masterList.jungle and window.masterLabel.locks.text().count('◆') == 3
 assert '墨菲特' not in update([23, 11, 222], banned=[54])
 tier = window.tierInterface.tierList
 tier.setDraftAvailability(DraftAvailability.from_session(session, [24]))
@@ -101,11 +106,18 @@ window._gapTier = window.tierComboBox.currentData()
 window._gapRefreshAt = time.monotonic() + 900
 text = update([11, 23, 222])
 assert '1. 蔚' in text and '国服' in text and '原版' in text and '补前排' not in text, text
+metrics = window.masterList.item(0).data(PICK_ROLE).metrics
+assert window.masterList.jungle and metrics.lane_cn == metrics.lane_kr == .53
+assert metrics.original == .5 and metrics.missing_cn == metrics.missing_kr
+assert metrics.missing_cn == (2 if '（模型分路）剑圣' in window.masterLabel.text() else 3)
+assert window.masterList.header.height() == window.masterList.viewportMargins().top()
 window.jungleOrder.setCurrentIndex(window.jungleOrder.findData('original'))
 assert '1. 龙龟' in panel_text()  # Equal original rates break ties by champion ID.
 window.jungleOrder.setCurrentIndex(0)
 window.enemyJungle.setCurrentIndex(window.enemyJungle.findData(11))
 assert '（手动）剑圣' in panel_text()
+manual = window.masterList.item(0).data(PICK_ROLE).metrics
+assert manual.missing_cn == manual.missing_kr == 2
 assert '龙龟' not in update([11], banned=[33])
 window.enemyJungle.setCurrentIndex(0)
 opgg.session = None
@@ -143,12 +155,25 @@ malphite = next(p for p in ranked([51,222,119], []) if p.hero == 54)
 assert '物理长手' in malphite.reason
 with_duel = ranked([11,99,142], [22,101], {254:dict(winRate=.55,play=1200),102:dict(winRate=.99,play=1)})
 assert with_duel[0].hero == 254 and '55.0%' in with_duel[0].stats and len(with_duel)>3
+assert with_duel[0].metrics.duel == .55 and with_duel[0].metrics.games == 1200
 local['assignedPosition']='jungle'
 flow['gameData']['queue']['id'] = 420
 window._displayedTierPayload={'data':{'JUNGLE':rows}}
 text = update([99,142,202], [22,101,103])
 assert window.masterList.count() == 0 and '等待统计服务连接' in text
+# A fresh regional board can stand in for unavailable paired datasets, only in dynamic mode.
+window._gapInputs = None
+window._gapStatus = '双服估算暂缺'
+window._displayedTierPayload['version'] = '16.24'
+window.displayedRankingKey = window._OpggWindow__rankingKey()
+opgg.session = SimpleNamespace(closed=False)
+window.refreshDraftMaster()
+assert window.masterList.count() and '暂用打野榜' in panel_text() and '动态排序分' in panel_text()
 assert all(not window.masterList.item(i).icon().isNull() for i in range(window.masterList.count()))
+window.jungleOrder.setCurrentIndex(window.jungleOrder.findData('regional'))
+assert not window.masterList.count() and '双服估算暂缺' in panel_text()
+opgg.session = None
+window.jungleOrder.setCurrentIndex(0)
 # The user's Poppy support game: actual interruptible abilities, not generic mobility.
 enemies = {36, 104, 7, 67, 136}
 poppy = next(p for p in recommend('SUPPORT', enemies, {233, 11, 127, 51},
